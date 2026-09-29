@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from datetime import datetime
@@ -30,7 +31,6 @@ load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 KST = ZoneInfo("Asia/Seoul")
 DEFAULT_POLL_MINUTES = 30
 MAX_POSTS_PER_CYCLE = 3
-SKIP_CATEGORIES = {"merch"}
 PATCH_COLOR = 0xC8AA6E
 BUFF_COLOR = 0x57F287
 NERF_COLOR = 0xED4245
@@ -246,12 +246,6 @@ def build_news_embed(card: NewsCard, extra_description: str = "") -> discord.Emb
     return embed
 
 
-def should_auto_notify(card: NewsCard) -> bool:
-    if card.category in SKIP_CATEGORIES:
-        return False
-    return card.is_patch
-
-
 class TftDigest(commands.Cog):
     def __init__(self, bot: commands.Bot, guild_id: Optional[str] = None) -> None:
         self.bot = bot
@@ -259,6 +253,7 @@ class TftDigest(commands.Cog):
         self.store = TftDigestStore()
         self.client = TftNewsClient()
         self.poll_minutes = DEFAULT_POLL_MINUTES
+        self._patch_sync_lock = asyncio.Lock()
 
     async def cog_load(self) -> None:
         self.store.load()
@@ -348,7 +343,7 @@ class TftDigest(commands.Cog):
             change_keys,
         )
 
-    async def _channel_has_patch_alert(
+    async def _channel_has_full_patch_alert(
         self,
         channel: discord.TextChannel,
         patch_url: str,
@@ -359,10 +354,11 @@ class TftDigest(commands.Cog):
                     continue
                 for embed in message.embeds:
                     title = embed.title or ""
-                    if embed.url == patch_url and title.startswith(("📌", "🔥")):
+                    if embed.url == patch_url and title.startswith("📌"):
                         return True
         except discord.HTTPException as exc:
             print(f"TFT 채널 기록 확인 실패: {exc}")
+            raise
         return False
 
     async def _post_hotfix_if_needed(
@@ -400,153 +396,87 @@ class TftDigest(commands.Cog):
 
         summary, content_hash, change_keys = await self._build_patch_state(card)
         record = self.store.channel_patch_post(channel.id)
-        in_channel = await self._channel_has_patch_alert(channel, summary.url)
+        has_full_alert = await self._channel_has_full_patch_alert(channel, summary.url)
+        has_current_record = bool(record and record.get("patch_id") == card.id)
 
-        if in_channel:
-            if record and record.get("patch_id") == card.id and record.get("content_hash") == content_hash:
-                return "up_to_date"
-
-            if record and record.get("patch_id") == card.id:
-                previous_keys = set(record.get("change_keys") or [])
-                if await self._post_hotfix_if_needed(
-                    channel,
-                    card,
-                    summary,
-                    content_hash,
-                    change_keys,
-                    previous_keys,
-                ):
-                    return "posted_hotfix"
-
+        # 핫픽스 알림만 있거나 상태만 먼저 저장된 경우에도 전체 패치를 우선 복구한다.
+        # 전체 전송이 모두 성공하기 전에는 어떠한 기준선도 갱신하지 않는다.
+        if not has_full_alert or not has_current_record:
+            await send_patch_summary(channel, summary, prefix=prefix)
             await self._record_channel_patch_post(channel, card, content_hash, change_keys)
             await self._remember_patch_state(card, content_hash, change_keys)
             await self.store.mark_seen([card.id])
+            return "posted_full"
+
+        if record.get("content_hash") == content_hash:
+            if not self.store.has_seen(card.id):
+                await self.store.mark_seen([card.id])
             return "up_to_date"
 
-        if record and record.get("patch_id") == card.id:
-            previous_keys = set(record.get("change_keys") or [])
-            if await self._post_hotfix_if_needed(
-                channel,
-                card,
-                summary,
-                content_hash,
-                change_keys,
-                previous_keys,
-            ):
-                return "posted_hotfix"
-
-        await send_patch_summary(channel, summary, prefix=prefix)
-        await self._record_channel_patch_post(channel, card, content_hash, change_keys)
-        await self._remember_patch_state(card, content_hash, change_keys)
-        await self.store.mark_seen([card.id])
-        return "posted_full"
-
-    async def _mark_cards_initialized(
-        self,
-        channel: discord.TextChannel,
-        cards: List[NewsCard],
-    ) -> None:
-        latest_patch = next((card for card in cards if card.is_patch), None)
-        seen_ids: List[str] = []
-        for card in cards:
-            if latest_patch is not None and card.id == latest_patch.id:
-                record = self.store.channel_patch_post(channel.id)
-                if record is not None and record.get("patch_id") == latest_patch.id:
-                    seen_ids.append(card.id)
-                continue
-            seen_ids.append(card.id)
-        await self.store.mark_initialized(seen_ids)
-
-    async def _check_latest_patch_update(
-        self,
-        channel: discord.TextChannel,
-        cards: List[NewsCard],
-    ) -> bool:
-        latest_patch = next((card for card in cards if card.is_patch), None)
-        if latest_patch is None:
-            return False
-
-        summary, content_hash, change_keys = await self._build_patch_state(latest_patch)
-        previous = self.store.patch_snapshot(latest_patch.id)
-        if previous is None:
-            await self._remember_patch_state(latest_patch, content_hash, change_keys)
-            return False
-        if previous.get("content_hash") == content_hash:
-            return False
-
-        previous_keys = set(previous.get("change_keys") or [])
-        new_keys = [key for key in change_keys if key not in previous_keys]
-        if not new_keys:
-            await self._remember_patch_state(latest_patch, content_hash, change_keys)
-            return False
-
-        hotfix_summary = filter_patch_summary(summary, new_keys)
-        if not patch_summary_has_changes(hotfix_summary):
-            await self._remember_patch_state(latest_patch, content_hash, change_keys)
-            return False
-
-        await send_hotfix_summary(channel, hotfix_summary)
-        await self._record_channel_patch_post(
+        previous_keys = set(record.get("change_keys") or [])
+        if await self._post_hotfix_if_needed(
             channel,
-            latest_patch,
+            card,
+            summary,
             content_hash,
             change_keys,
-        )
-        await self._remember_patch_state(latest_patch, content_hash, change_keys)
-        return True
+            previous_keys,
+        ):
+            return "posted_hotfix"
 
-    async def _collect_new_cards(self) -> List[NewsCard]:
-        patch_cards = await self.client.fetch_patch_cards()
-        news_cards = await self.client.fetch_news_cards()
+        # 설명/오탈자처럼 알림할 변경 항목이 없는 본문 수정도 기준선은 갱신한다.
+        await self._record_channel_patch_post(channel, card, content_hash, change_keys)
+        await self._remember_patch_state(card, content_hash, change_keys)
+        if not self.store.has_seen(card.id):
+            await self.store.mark_seen([card.id])
+        return "up_to_date"
 
-        combined: List[NewsCard] = []
-        seen = set()
-        for card in patch_cards + news_cards:
-            if card.id in seen:
-                continue
-            seen.add(card.id)
-            combined.append(card)
+    async def _mark_initialized(self) -> None:
+        if not self.store.initialized:
+            cards = await self.client.fetch_patch_cards()
+            await self.store.mark_initialized([card.id for card in cards])
 
-        combined.sort(
-            key=lambda card: card.published_at or "",
-            reverse=True,
-        )
-        return combined
+    async def _post_unseen_patch_backlog(
+        self,
+        channel: discord.TextChannel,
+        *,
+        latest_patch_id: Optional[str],
+        limit: int,
+    ) -> int:
+        if limit <= 0:
+            return 0
 
-    async def _post_new_items(self, channel: discord.TextChannel, cards: List[NewsCard]) -> int:
+        cards = await self.client.fetch_patch_cards()
         posted = 0
-        newly_seen: List[str] = []
         for card in cards:
-            if self.store.has_seen(card.id):
+            if card.id == latest_patch_id or self.store.has_seen(card.id):
                 continue
-            if not should_auto_notify(card):
-                newly_seen.append(card.id)
-                continue
-            if posted >= MAX_POSTS_PER_CYCLE:
-                break
             try:
-                if card.is_patch:
-                    summary, content_hash, change_keys = await self._build_patch_state(card)
-                    await send_patch_summary(channel, summary)
-                    await self._record_channel_patch_post(
-                        channel,
-                        card,
-                        content_hash,
-                        change_keys,
-                    )
-                    await self._remember_patch_state(card, content_hash, change_keys)
-                else:
-                    embed = build_news_embed(card)
-                    await channel.send(embed=embed)
-                posted += 1
-                newly_seen.append(card.id)
+                summary, content_hash, change_keys = await self._build_patch_state(card)
+                await send_patch_summary(channel, summary)
+                await self._remember_patch_state(card, content_hash, change_keys)
+                await self.store.mark_seen([card.id])
             except Exception as exc:
-                print(f"TFT 소식 게시 실패 ({card.title}): {exc}")
-                continue
+                print(f"TFT 이전 패치 게시 실패 ({card.title}): {exc}")
+                break
 
-        if newly_seen:
-            await self.store.mark_seen(newly_seen)
+            posted += 1
+            if posted >= limit:
+                break
         return posted
+
+    async def _sync_patch_poll(
+        self,
+        channel: discord.TextChannel,
+        *,
+        initial: bool = False,
+    ) -> str:
+        async with self._patch_sync_lock:
+            prefix = "✅ TFT 알림을 시작했습니다. 현재 최신 패치입니다." if initial else ""
+            status = await self._sync_channel_patch_alerts(channel, prefix=prefix)
+            if status != "no_patch":
+                await self._mark_initialized()
+            return status
 
     @tasks.loop(minutes=DEFAULT_POLL_MINUTES)
     async def check_tft_news(self) -> None:
@@ -554,45 +484,33 @@ class TftDigest(commands.Cog):
         if channel is None:
             return
 
+        initial = not self.store.initialized
         try:
-            cards = await self._collect_new_cards()
-        except Exception as exc:
-            print(f"TFT 소식 수집 실패: {exc}")
-            return
-
-        if not cards:
-            return
-
-        if not self.store.initialized:
-            try:
-                await self._sync_channel_patch_alerts(
-                    channel,
-                    prefix="✅ TFT 알림을 시작했습니다. 현재 최신 패치입니다.",
-                )
-            except Exception as exc:
-                print(f"TFT 초기 패치 게시 실패: {exc}")
-            await self._mark_cards_initialized(channel, cards)
-            print(f"TFT 소식 초기화 완료 : 기존 {len(cards)}건은 중복 알림에서 제외")
-            return
-
-        sync_status = "up_to_date"
-        try:
-            sync_status = await self._sync_channel_patch_alerts(channel)
+            sync_status = await self._sync_patch_poll(
+                channel,
+                initial=initial,
+            )
         except Exception as exc:
             print(f"TFT 채널 패치 동기화 실패: {exc}")
+            return
 
-        posted = await self._post_new_items(channel, cards)
-        try:
-            hotfix_posted = await self._check_latest_patch_update(channel, cards)
-        except Exception as exc:
-            hotfix_posted = False
-            print(f"TFT 추가 패치 감지 실패: {exc}")
-        if sync_status in ("posted_full", "posted_hotfix"):
-            print(f"TFT 채널 패치 동기화 : {sync_status}")
-        if posted:
-            print(f"TFT 새 패치 게시 : {posted}건")
-        if hotfix_posted:
+        backlog_posted = 0
+        if not initial and sync_status != "no_patch":
+            latest_record = self.store.channel_patch_post(channel.id)
+            latest_patch_id = latest_record.get("patch_id") if latest_record else None
+            current_posts = 1 if sync_status in ("posted_full", "posted_hotfix") else 0
+            backlog_posted = await self._post_unseen_patch_backlog(
+                channel,
+                latest_patch_id=latest_patch_id,
+                limit=MAX_POSTS_PER_CYCLE - current_posts,
+            )
+
+        if sync_status == "posted_full":
+            print("TFT 신규/누락 패치 전체 게시 완료")
+        elif sync_status == "posted_hotfix":
             print("TFT 추가 패치(핫픽스) 게시 완료")
+        if backlog_posted:
+            print(f"TFT 누락된 이전 패치 게시 완료 : {backlog_posted}건")
 
     @check_tft_news.before_loop
     async def before_check_tft_news(self) -> None:
@@ -625,7 +543,10 @@ class TftDigest(commands.Cog):
         }
         sync_status = "no_patch"
         try:
-            sync_status = await self._sync_channel_patch_alerts(channel)
+            sync_status = await self._sync_patch_poll(
+                channel,
+                initial=not self.store.initialized,
+            )
         except Exception as exc:
             await interaction.followup.send(
                 f"✅ TFT 알림 채널을 {channel.mention}(으)로 설정했습니다.\n"
