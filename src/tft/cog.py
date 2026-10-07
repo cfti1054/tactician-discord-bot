@@ -202,6 +202,60 @@ def build_hotfix_embeds(summary: PatchSummary) -> List[discord.Embed]:
     return embeds
 
 
+def _is_payload_too_large(exc: discord.HTTPException) -> bool:
+    return exc.status == 413 or exc.code == 40005
+
+
+def _split_embed(embed: discord.Embed) -> Optional[List[discord.Embed]]:
+    fields = list(embed.fields)
+    if len(fields) < 2:
+        return None
+
+    middle = len(fields) // 2
+    first = embed.copy()
+    first.clear_fields()
+    for field in fields[:middle]:
+        first.add_field(name=field.name, value=field.value, inline=field.inline)
+
+    title = embed.title or ""
+    second = discord.Embed(
+        title=title if title.endswith("(계속)") else f"{title} (계속)",
+        color=embed.color,
+    )
+    for field in fields[middle:]:
+        second.add_field(name=field.name, value=field.value, inline=field.inline)
+    return [first, second]
+
+
+async def _send_embeds(
+    target,
+    embeds: List[discord.Embed],
+    content: Optional[str] = None,
+) -> None:
+    try:
+        await target.send(content=content, embeds=embeds)
+        return
+    except discord.HTTPException as exc:
+        if not _is_payload_too_large(exc):
+            raise
+        # Discord가 요청 크기를 거부하면 embed 묶음 → embed 필드 순으로 나눠 다시 보낸다.
+        if len(embeds) > 1:
+            middle = len(embeds) // 2
+            parts = [embeds[:middle], embeds[middle:]]
+        else:
+            split = _split_embed(embeds[0])
+            if split is None:
+                raise
+            parts = [[embed] for embed in split]
+        print(
+            f"TFT 알림 요청 크기 초과로 분할 전송 "
+            f"(embed {len(embeds)}개 → {len(parts)}건)"
+        )
+
+    for index, part in enumerate(parts):
+        await _send_embeds(target, part, content if index == 0 else None)
+
+
 async def send_patch_summary(
     target,
     summary: PatchSummary,
@@ -210,16 +264,17 @@ async def send_patch_summary(
 ) -> None:
     embeds = build_patch_embeds(summary)
     for index, batch in enumerate(_batch_embeds_for_send(embeds)):
-        await target.send(
-            content=(prefix or None) if index == 0 else None,
-            embeds=batch,
+        await _send_embeds(
+            target,
+            batch,
+            (prefix or None) if index == 0 else None,
         )
 
 
 async def send_hotfix_summary(target, summary: PatchSummary) -> None:
     embeds = build_hotfix_embeds(summary)
     for batch in _batch_embeds_for_send(embeds):
-        await target.send(embeds=batch)
+        await _send_embeds(target, batch)
 
 
 def build_patch_embed(summary: PatchSummary) -> discord.Embed:

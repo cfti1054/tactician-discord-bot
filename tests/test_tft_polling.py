@@ -12,7 +12,7 @@ import discord
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "src"))
 
 from tft.client import NewsCard
-from tft.cog import TftDigest
+from tft.cog import TftDigest, send_patch_summary
 from tft.summarize import ChangeItem, PatchSummary, patch_change_keys
 
 
@@ -263,6 +263,62 @@ class TftPollingTests(unittest.IsolatedAsyncioTestCase):
         send_full.assert_awaited_once()
         self.assertEqual(store.record, latest_record)
         self.assertIn("patch-18.2", store.seen)
+
+
+def http_error(status: int, code: int) -> discord.HTTPException:
+    response = SimpleNamespace(status=status, reason="error")
+    return discord.HTTPException(response, {"code": code, "message": "error"})
+
+
+class SizeLimitedTarget:
+    def __init__(self, max_fields: int, error=None) -> None:
+        self.max_fields = max_fields
+        self.error = error or http_error(413, 40005)
+        self.sent = []
+
+    async def send(self, content=None, embeds=None):
+        if sum(len(embed.fields) for embed in embeds) > self.max_fields:
+            raise self.error
+        self.sent.append((content, embeds))
+
+
+class TftSendSplitTests(unittest.IsolatedAsyncioTestCase):
+    def make_large_summary(self) -> PatchSummary:
+        return PatchSummary(
+            title="TFT 18.4 패치",
+            intro="",
+            url=PATCH_URL,
+            published_at="",
+            image_url=None,
+            buffs=[
+                ChangeItem(section=f"유닛 {index}", text=f"공격력: {index} → {index + 1}", kind="buff")
+                for index in range(8)
+            ],
+        )
+
+    async def test_payload_too_large_splits_and_delivers_all_fields(self):
+        target = SizeLimitedTarget(max_fields=3)
+
+        await send_patch_summary(target, self.make_large_summary(), prefix="시작")
+
+        delivered = [
+            field.name
+            for _, embeds in target.sent
+            for embed in embeds
+            for field in embed.fields
+            if field.name.startswith("▸")
+        ]
+        self.assertEqual(delivered, [f"▸ 유닛 {index}" for index in range(8)])
+        self.assertEqual(target.sent[0][0], "시작")
+        self.assertTrue(all(content is None for content, _ in target.sent[1:]))
+
+    async def test_other_http_errors_are_not_split(self):
+        target = SizeLimitedTarget(max_fields=0, error=http_error(403, 50013))
+
+        with self.assertRaises(discord.HTTPException):
+            await send_patch_summary(target, self.make_large_summary())
+
+        self.assertEqual(target.sent, [])
 
 
 if __name__ == "__main__":
