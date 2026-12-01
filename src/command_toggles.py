@@ -9,6 +9,7 @@ from discord import app_commands
 
 MANAGEABLE_COMMANDS: List[Tuple[str, str]] = [
     ("ping", "봇 생존 확인"),
+    ("도움말", "사용법 페이지 링크"),
     ("공지설정", "공지 채널 지정"),
     ("공지", "공지사항 작성"),
     ("멤버목록", "서버 멤버 목록 게시"),
