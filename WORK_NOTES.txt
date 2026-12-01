@@ -17,6 +17,8 @@
   · /티어등록 /내전랭킹 /내전전적 /내전기록취소 /내전초기화 /내전랭킹채널
   · 랭킹 채널 고정 메시지 자동 수정
   · /guide 사용법 페이지(src/api/static/guide.html) + /도움말 링크 버튼
+  · /팀정하기를 메시지 하나 안에서 진행(선택마다 새 메시지 없음), 서버 전체 멤버 페이지 선택(인원 제한 없음)
+  · 만료 시 버튼 잠금이 15분 상호작용 토큰 만료로 실패하던 문제 수정
 
   [미커밋] 2026-10-07
   TFT 패치 알림 413 Payload Too Large(40005) 전송 실패 수정
@@ -312,18 +314,20 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
                    임시 파일 + os.replace 원자적 저장, 깨진 파일은 .corrupt-<시각>으로 옮기고 새로 시작
   team/cog.py      TeamFormation Cog: 화면·명령·경기 버튼·랭킹 채널
 
-화면 흐름:
-  TeamFormationView (주최자·관리자 전용, 30분 후 버튼 잠금)
-    1️⃣ 팀 구성(프리셋/직접입력, 2팀 이상) · 🧮 랜덤/밸런스/포지션 반영
-    2️⃣ 멤버 선택(비공개 MemberPickerView, 버튼 끝 티어 약자) · 음성 채널 인원
-    3️⃣ 팀 나누기 → asyncio.to_thread(build_options) → TeamResultView
-  TeamResultView (주최자·관리자 전용)
-    1안/2안/3안 · 다시 섞기(랜덤) · 멤버 수정 · 이 팀으로 확정
+화면 흐름 (2026-12-01 메시지 하나 방식 — 선택마다 새 메시지·알림이 쌓이던 문제 해결, 인원 제한 없음):
+  /팀정하기 → defer → 팀 정하기 메시지 1개(TeamFormationView, 주최자·관리자 전용)
+    팀 구성 Select(자동 2팀/프리셋/직접 입력→입력 창) · 나누는 방식 Select
+    멤버 선택: 서버 전체 멤버(봇 제외) 이름순 25명/페이지 다중 Select, ◀ ▶ · 🔍 검색 · 🎙️ 음성 채널 인원
+      (다른 페이지 선택 유지, 전체 인원 제한 없음 — 25는 Select 한 개의 항목 수 제한)
+    모든 조작은 edit_message로 같은 메시지 수정. 새로 뜨는 건 오류 안내(ephemeral)뿐
+  팀 나누기 → asyncio.to_thread(build_options) → 같은 메시지가 TeamResultView로
+  TeamResultView (30분 후 버튼 잠금 — 봇 토큰으로 채널 메시지 수정)
+    1안/2안/3안 · 다시 섞기(랜덤) · ⚙️ 설정 바꾸기(같은 메시지가 팀 정하기 화면으로) · 이 팀으로 확정
   확정(2팀) → store.create_match(status=pending) → build_match_view
     DynamicItem 버튼(재시작 후에도 동작, custom_id 기반):
       scrim:win:{match_id}:{team}  승리 기록 (주최자·관리자, guild Lock으로 중복 방지)
       scrim:cancel:{match_id}      경기 취소
-      scrim:again:{match_id}       같은 멤버로 새 판(새 메시지)
+      scrim:again:{match_id}       같은 멤버로 새 판(값이 채워진 새 팀 정하기 메시지)
   확정(3팀 이상) → 버튼 없는 확정 메시지만
 
 결과 기록:

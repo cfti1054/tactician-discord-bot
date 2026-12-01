@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Sequence
 
@@ -13,14 +14,12 @@ from team.balance import (
     BalancePlayer,
     BalanceResult,
     build_options,
-    can_use_positions,
     parse_team_format,
 )
 from team.rating import (
     POSITION_LABELS,
     POSITIONS,
     TIER_LABELS,
-    TIER_SHORT,
     TIERS,
     RatedPlayer,
     compute_skill,
@@ -44,11 +43,6 @@ FORMAT_PRESETS: List[tuple] = [
 
 VIEW_TIMEOUT = 1800.0
 CONFIRM_TIMEOUT = 60.0
-MEMBER_PICKER_COLS = 3
-MEMBER_PICKER_ROWS = 4
-MEMBERS_PER_PICKER_PAGE = MEMBER_PICKER_COLS * MEMBER_PICKER_ROWS
-MAX_MEMBER_BUTTON_LABEL = 7
-BUTTON_LABEL_PADDING = " "
 BOARD_MAX_ROWS = 40
 BOARD_DEBOUNCE_SECONDS = 1.5
 
@@ -67,18 +61,6 @@ POSITION_CHOICES = [
 
 
 # ---------------------------------------------------------------------------- 공용 도우미
-def member_button_label(display_name: str) -> str:
-    label = (
-        display_name
-        if len(display_name) <= MAX_MEMBER_BUTTON_LABEL
-        else display_name[: MAX_MEMBER_BUTTON_LABEL - 1] + "…"
-    )
-    padding = MAX_MEMBER_BUTTON_LABEL - len(label)
-    left = padding // 2
-    right = padding - left
-    return BUTTON_LABEL_PADDING * left + label + BUTTON_LABEL_PADDING * right
-
-
 def section_separator() -> discord.ui.Separator:
     return discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small)
 
@@ -121,17 +103,6 @@ def discord_time(moment: Optional[datetime] = None, style: str = "f") -> str:
     return discord.utils.format_dt(moment, style)
 
 
-async def fetch_human_members(guild: discord.Guild) -> List[discord.Member]:
-    if guild.chunked:
-        members = [member for member in guild.members if not member.bot]
-    else:
-        members = [
-            member async for member in guild.fetch_members(limit=None) if not member.bot
-        ]
-    members.sort(key=lambda member: member.display_name.casefold())
-    return members
-
-
 def disable_all(view: discord.ui.BaseView) -> None:
     for item in view.walk_children():
         if isinstance(item, (discord.ui.Button, discord.ui.Select)):
@@ -150,8 +121,9 @@ async def expire_layout(view: discord.ui.LayoutView) -> None:
         )
     )
     try:
-        await message.edit(view=view)
-    except discord.HTTPException:
+        # 상호작용 토큰은 15분이면 만료되므로 봇 토큰으로 채널 메시지를 직접 수정한다
+        await message.channel.get_partial_message(message.id).edit(view=view)
+    except (discord.HTTPException, AttributeError):
         pass
 
 
@@ -164,7 +136,98 @@ def get_cog(interaction: discord.Interaction) -> Optional["TeamFormation"]:
     return None
 
 
-# ---------------------------------------------------------------------------- 모달
+# ---------------------------------------------------------------------------- 팀 정하기 설정
+FORMAT_AUTO = "auto"
+FORMAT_CUSTOM = "custom"
+MODE_KEY_BALANCE = "balance"
+MODE_KEY_BALANCE_POSITIONS = "balance_positions"
+MODE_KEY_RANDOM = "random"
+MEMBERS_PER_PAGE = 25  # 드롭다운 한 개에 넣을 수 있는 최대 항목 수(전체 인원 제한 아님, 페이지로 넘김)
+
+FORMAT_OPTIONS = [
+    (FORMAT_AUTO, "자동 2팀", "고른 인원을 둘로 나눔 (10명 → 5:5, 9명 → 5:4)"),
+    *[(label, label, f"총 {sum(sizes)}명") for label, sizes in FORMAT_PRESETS],
+    (FORMAT_CUSTOM, "직접 입력", "3:3:2처럼 직접 적기"),
+]
+MODE_OPTIONS = [
+    (MODE_KEY_BALANCE, "⚖️ 밸런스", "티어·내전 포인트로 실력을 맞춘 3안"),
+    (MODE_KEY_BALANCE_POSITIONS, "⚖️ 밸런스 + 포지션", "/티어등록 1·2지망까지 반영 (2팀, 한 팀 5명 이하)"),
+    (MODE_KEY_RANDOM, "🎲 랜덤", "실력과 상관없이 무작위로 섞기"),
+]
+
+
+@dataclass
+class SetupState:
+    """팀 정하기에서 고른 값. 결과 화면의 '설정 바꾸기'와 '같은 멤버로 새 판'에서 그대로 이어 쓴다."""
+
+    member_ids: List[int] = field(default_factory=list)
+    format_key: str = FORMAT_AUTO
+    custom_text: str = ""
+    mode_key: str = MODE_KEY_BALANCE
+
+    @property
+    def mode(self) -> str:
+        return MODE_RANDOM if self.mode_key == MODE_KEY_RANDOM else MODE_BALANCE
+
+    @property
+    def use_positions(self) -> bool:
+        return self.mode_key == MODE_KEY_BALANCE_POSITIONS
+
+    def copy(self) -> "SetupState":
+        return SetupState(list(self.member_ids), self.format_key, self.custom_text, self.mode_key)
+
+
+def resolve_format(state: SetupState, count: int) -> tuple:
+    """(sizes, label) 또는 (None, 오류 문구)."""
+    custom = state.custom_text.strip()
+    if state.format_key == FORMAT_CUSTOM or custom:
+        if not custom:
+            return None, "팀 구성을 '직접 입력'으로 골랐다면 `3:3:2`처럼 구성을 적어 주세요."
+        sizes = parse_team_format(custom)
+        if sizes is None:
+            return None, "직접 입력은 `3:3:2`처럼 2팀 이상을 `:`로 구분해 주세요(팀당 1~50명)."
+        return sizes, ":".join(str(size) for size in sizes)
+    if state.format_key == FORMAT_AUTO:
+        if count < 2:
+            return None, "참가자를 2명 이상 골라 주세요."
+        first = (count + 1) // 2
+        sizes = [first, count - first]
+        return sizes, f"{sizes[0]}:{sizes[1]}"
+    for label, sizes in FORMAT_PRESETS:
+        if label == state.format_key:
+            return list(sizes), label
+    return None, "팀 구성을 다시 골라 주세요."
+
+
+def state_from_format(label: Optional[str]) -> tuple:
+    """저장된 구성 문자열 → (format_key, custom_text)."""
+    if label and any(label == preset for preset, _ in FORMAT_PRESETS):
+        return label, ""
+    return FORMAT_CUSTOM, label or ""
+
+
+def voice_member_ids(member: discord.Member) -> List[int]:
+    """주최자가 있는 음성 채널의 일반 멤버(주최자 맨 앞). 음성 채널에 없으면 빈 목록."""
+    channel = member.voice.channel if member.voice else None
+    if channel is None:
+        return []
+    ids = [m.id for m in channel.members if not m.bot]
+    if member.id in ids:
+        ids.remove(member.id)
+        ids.insert(0, member.id)
+    return ids
+
+
+async def fetch_human_members(guild: discord.Guild) -> List[discord.Member]:
+    """서버의 현재 멤버 전체(봇 제외), 이름순."""
+    if guild.chunked:
+        members = [member for member in guild.members if not member.bot]
+    else:
+        members = [member async for member in guild.fetch_members(limit=None) if not member.bot]
+    members.sort(key=lambda member: member.display_name.casefold())
+    return members
+
+
 class CustomFormatModal(discord.ui.Modal, title="팀 구성 직접 입력"):
     format_input = discord.ui.TextInput(
         label="팀 구성",
@@ -176,6 +239,8 @@ class CustomFormatModal(discord.ui.Modal, title="팀 구성 직접 입력"):
     def __init__(self, parent_view: "TeamFormationView") -> None:
         super().__init__()
         self.parent_view = parent_view
+        if parent_view.setup.custom_text:
+            self.format_input.default = parent_view.setup.custom_text
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         sizes = parse_team_format(self.format_input.value)
@@ -186,233 +251,28 @@ class CustomFormatModal(discord.ui.Modal, title="팀 구성 직접 입력"):
                 ephemeral=True,
             )
             return
-        self.parent_view.set_format(sizes, label=":".join(str(size) for size in sizes))
-        self.parent_view.rebuild_items()
-        await interaction.response.edit_message(view=self.parent_view)
+        self.parent_view.setup.format_key = FORMAT_CUSTOM
+        self.parent_view.setup.custom_text = ":".join(str(size) for size in sizes)
+        await self.parent_view.refresh(interaction)
 
 
 class MemberSearchModal(discord.ui.Modal, title="멤버 검색"):
     search_input = discord.ui.TextInput(
         label="닉네임 또는 사용자명",
-        placeholder="검색할 이름을 입력하세요",
+        placeholder="검색할 이름 (비우면 전체 멤버)",
         max_length=100,
-        required=True,
+        required=False,
     )
 
-    def __init__(self, picker_view: "MemberPickerView") -> None:
+    def __init__(self, parent_view: "TeamFormationView") -> None:
         super().__init__()
-        self.picker_view = picker_view
+        self.parent_view = parent_view
+        if parent_view.query:
+            self.search_input.default = parent_view.query
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        self.picker_view.set_query(self.search_input.value)
-        self.picker_view.rebuild_items()
-        await interaction.response.edit_message(view=self.picker_view)
-
-
-# ---------------------------------------------------------------------------- 멤버 선택기 (비공개)
-class MemberPickerView(discord.ui.LayoutView):
-    def __init__(
-        self,
-        *,
-        parent_view: "TeamFormationView",
-        members: List[discord.Member],
-        tiers: Dict[int, Optional[str]],
-        owner_id: int,
-        source_message: discord.Message,
-    ) -> None:
-        super().__init__(timeout=VIEW_TIMEOUT)
-        self.parent_view = parent_view
-        self.members = members
-        self.tiers = tiers
-        self.owner_id = owner_id
-        self.source_message = source_message
-        self.selected_ids: List[int] = list(parent_view.selected_ids)
-        self.query = ""
-        self._filtered_members = members
-        self.page = 0
-        self.rebuild_items()
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            "❌ 이 멤버 선택 화면을 연 사용자만 조작할 수 있습니다.",
-            ephemeral=True,
-        )
-        return False
-
-    @property
-    def filtered_members(self) -> List[discord.Member]:
-        return self._filtered_members
-
-    def set_query(self, query: str) -> None:
-        self.query = query.strip()
-        needle = self.query.casefold()
-        if not needle:
-            self._filtered_members = self.members
-        else:
-            self._filtered_members = [
-                member
-                for member in self.members
-                if needle in member.display_name.casefold()
-                or needle in member.name.casefold()
-                or (member.global_name is not None and needle in member.global_name.casefold())
-            ]
-        self.page = 0
-
-    @property
-    def total_pages(self) -> int:
-        return max(
-            1,
-            (len(self.filtered_members) + MEMBERS_PER_PICKER_PAGE - 1) // MEMBERS_PER_PICKER_PAGE,
-        )
-
-    def page_members(self) -> List[discord.Member]:
-        start = self.page * MEMBERS_PER_PICKER_PAGE
-        return self.filtered_members[start : start + MEMBERS_PER_PICKER_PAGE]
-
-    def _header_text(self) -> str:
-        query_text = f"`{self.query}`" if self.query else "전체 멤버"
-        return (
-            "## 👥 멤버 선택\n"
-            "멤버 버튼을 눌러 선택하거나 해제하세요. 버튼 끝 글자는 등록한 티어입니다(`-` 미등록).\n"
-            f"검색: **{query_text}** · 결과 **{len(self.filtered_members)}명** · "
-            f"선택 **{len(self.selected_ids)}명** · "
-            f"페이지 **{self.page + 1}/{self.total_pages}**"
-        )
-
-    def _selected_text(self) -> str:
-        by_id = {member.id: member for member in self.members}
-        mentions = [
-            by_id[member_id].mention if member_id in by_id else f"<@{member_id}>"
-            for member_id in self.selected_ids
-        ]
-        text = "  ".join(mentions)
-        if len(text) > 900:
-            text = text[:896] + "…"
-        return f"**✅ 선택됨**\n{text}"
-
-    def rebuild_items(self) -> None:
-        self.clear_items()
-        self.page = min(self.page, self.total_pages - 1)
-
-        self.add_item(discord.ui.TextDisplay(content=self._header_text()))
-        if self.selected_ids:
-            self.add_item(discord.ui.TextDisplay(content=self._selected_text()))
-
-        page = self.page_members()
-        for row_index in range(MEMBER_PICKER_ROWS):
-            row_members = page[row_index * MEMBER_PICKER_COLS : (row_index + 1) * MEMBER_PICKER_COLS]
-            if not row_members:
-                continue
-            row = discord.ui.ActionRow()
-            for member in row_members:
-                selected = member.id in self.selected_ids
-                tier = self.tiers.get(member.id)
-                button = discord.ui.Button(
-                    label=f"{member_button_label(member.display_name)} {TIER_SHORT.get(tier, '-') if tier else '-'}",
-                    style=discord.ButtonStyle.success if selected else discord.ButtonStyle.secondary,
-                )
-                button.callback = self._make_member_callback(member.id)
-                row.add_item(button)
-            self.add_item(row)
-
-        if not page:
-            self.add_item(
-                discord.ui.TextDisplay(
-                    content="**검색 결과 없음**\n다른 이름으로 검색하거나 **검색 해제**를 눌러 주세요."
-                )
-            )
-
-        self.add_item(section_separator())
-
-        control_row = discord.ui.ActionRow()
-        previous = discord.ui.Button(
-            label="이전", emoji="◀", style=discord.ButtonStyle.secondary, disabled=self.page <= 0
-        )
-        previous.callback = self._previous_callback
-        control_row.add_item(previous)
-
-        following = discord.ui.Button(
-            label="다음",
-            emoji="▶",
-            style=discord.ButtonStyle.secondary,
-            disabled=self.page >= self.total_pages - 1,
-        )
-        following.callback = self._next_callback
-        control_row.add_item(following)
-
-        search = discord.ui.Button(label="검색", emoji="🔍", style=discord.ButtonStyle.primary)
-        search.callback = self._search_callback
-        control_row.add_item(search)
-
-        clear_search = discord.ui.Button(
-            label="검색 해제", style=discord.ButtonStyle.secondary, disabled=not self.query
-        )
-        clear_search.callback = self._clear_search_callback
-        control_row.add_item(clear_search)
-
-        submit = discord.ui.Button(label="선택 완료", emoji="✅", style=discord.ButtonStyle.success)
-        submit.callback = self._submit_callback
-        control_row.add_item(submit)
-        self.add_item(control_row)
-
-        self.add_item(discord.ui.TextDisplay(content="-# 서버의 현재 멤버만 보이며 봇은 제외됩니다."))
-
-    def _make_member_callback(self, member_id: int):
-        async def callback(interaction: discord.Interaction) -> None:
-            if member_id in self.selected_ids:
-                self.selected_ids.remove(member_id)
-            else:
-                self.selected_ids.append(member_id)
-            self.rebuild_items()
-            await interaction.response.edit_message(view=self)
-
-        return callback
-
-    async def _previous_callback(self, interaction: discord.Interaction) -> None:
-        if self.page > 0:
-            self.page -= 1
-        self.rebuild_items()
-        await interaction.response.edit_message(view=self)
-
-    async def _next_callback(self, interaction: discord.Interaction) -> None:
-        if self.page < self.total_pages - 1:
-            self.page += 1
-        self.rebuild_items()
-        await interaction.response.edit_message(view=self)
-
-    async def _search_callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(MemberSearchModal(self))
-
-    async def _clear_search_callback(self, interaction: discord.Interaction) -> None:
-        self.set_query("")
-        self.rebuild_items()
-        await interaction.response.edit_message(view=self)
-
-    async def _submit_callback(self, interaction: discord.Interaction) -> None:
-        by_id = {member.id: member for member in self.members}
-        self.selected_ids = [member_id for member_id in self.selected_ids if member_id in by_id]
-        self.parent_view.selected_ids = list(self.selected_ids)
-        self.parent_view.known_members.update(
-            {member_id: by_id[member_id] for member_id in self.selected_ids}
-        )
-        self.parent_view.rebuild_items()
-        done_view = discord.ui.LayoutView(timeout=None)
-        done_view.add_item(
-            discord.ui.TextDisplay(
-                content=f"## ✅ 멤버 선택 완료\n총 **{len(self.selected_ids)}명**을 선택했습니다."
-            )
-        )
-        self.stop()
-        await interaction.response.edit_message(view=done_view)
-        try:
-            await self.source_message.edit(view=self.parent_view)
-        except discord.HTTPException as exc:
-            await interaction.followup.send(
-                f"❌ 팀 정하기 화면을 갱신하지 못했습니다.\n`{exc}`",
-                ephemeral=True,
-            )
+        self.parent_view.set_query(self.search_input.value or "")
+        await self.parent_view.refresh(interaction)
 
 
 # ---------------------------------------------------------------------------- 주최자 전용 화면 기반
@@ -439,96 +299,83 @@ class HostOnlyLayout(discord.ui.LayoutView):
         await expire_layout(self)
 
 
-# ---------------------------------------------------------------------------- 팀 구성 화면
+# ---------------------------------------------------------------------------- 팀 정하기 화면 (메시지 하나 안에서 모두 처리)
 class TeamFormationView(HostOnlyLayout):
+    """팀 구성·방식 드롭다운과 서버 전체 멤버 목록(25명씩 페이지)을 한 메시지에 담는다.
+
+    모든 선택은 이 메시지를 그 자리에서 고치므로 새 메시지·알림이 생기지 않는다.
+    새로 올라오는 것은 오류 안내(나만 보기)뿐이다.
+    """
+
     def __init__(
         self,
         cog: "TeamFormation",
         guild: discord.Guild,
         host: discord.Member,
-        *,
-        selected_ids: Optional[Sequence[int]] = None,
-        team_sizes: Optional[List[int]] = None,
-        format_label: Optional[str] = None,
-        mode: str = MODE_BALANCE,
-        use_positions: bool = False,
-        member_cache: Optional[List[discord.Member]] = None,
-        known_members: Optional[Dict[int, discord.Member]] = None,
+        members: List[discord.Member],
+        setup: Optional[SetupState] = None,
     ) -> None:
         super().__init__(cog, guild, host)
-        self.selected_ids: List[int] = list(selected_ids or [])
-        self.team_sizes = list(team_sizes) if team_sizes else None
-        self.format_label = format_label
-        self.mode = mode
-        self.use_positions = use_positions
-        self.member_cache = member_cache
-        self.known_members: Dict[int, discord.Member] = dict(known_members or {})
+        self.members = members
+        self.member_by_id = {member.id: member for member in members}
+        self.setup = setup.copy() if setup else SetupState()
+        self.setup.member_ids = [m for m in dict.fromkeys(self.setup.member_ids) if m in self.member_by_id]
+        self.query = ""
+        self.filtered = members
+        self.page = 0
         self.rebuild_items()
 
-    def set_format(self, sizes: List[int], *, label: str) -> None:
-        self.team_sizes = sizes
-        self.format_label = label
+    # ---------------------------------------------------------------- 상태
+    def set_query(self, query: str) -> None:
+        self.query = query.strip()
+        needle = self.query.casefold()
+        if not needle:
+            self.filtered = self.members
+        else:
+            self.filtered = [
+                member
+                for member in self.members
+                if needle in member.display_name.casefold()
+                or needle in member.name.casefold()
+                or (member.global_name is not None and needle in member.global_name.casefold())
+            ]
+        self.page = 0
 
     @property
-    def required_count(self) -> int:
-        return sum(self.team_sizes) if self.team_sizes else 0
+    def total_pages(self) -> int:
+        return max(1, (len(self.filtered) + MEMBERS_PER_PAGE - 1) // MEMBERS_PER_PAGE)
 
-    @property
-    def positions_available(self) -> bool:
-        return (
-            self.mode == MODE_BALANCE
-            and self.team_sizes is not None
-            and can_use_positions(self.team_sizes, POSITIONS)
-        )
+    def page_members(self) -> List[discord.Member]:
+        start = self.page * MEMBERS_PER_PAGE
+        return self.filtered[start : start + MEMBERS_PER_PAGE]
 
-    def _format_section_text(self) -> str:
-        if self.format_label and self.team_sizes:
-            format_text = f"**{self.format_label}** · 총 **{self.required_count}명** 필요"
+    def _status_text(self) -> str:
+        count = len(self.setup.member_ids)
+        sizes, label = resolve_format(self.setup, count)
+        mode_label = next(text for key, text, _ in MODE_OPTIONS if key == self.setup.mode_key)
+        if sizes is None:
+            format_text = "자동 2팀" if self.setup.format_key == FORMAT_AUTO else "⚠️ 구성을 정해 주세요"
+            need_text = f"**{count}명** 선택"
         else:
-            format_text = "아직 선택되지 않음"
-        return f"### 1️⃣ 팀 구성\n{format_text}\n`2:2` `3:3` 등 버튼 또는 **직접입력**"
+            format_text = f"**{label}**" + (" (자동)" if self.setup.format_key == FORMAT_AUTO else "")
+            need = sum(sizes)
+            if count == need:
+                need_text = f"**{count}명** 선택 · ✅ 팀 나누기 가능"
+            elif count < need:
+                need_text = f"**{count}명** 선택 · ⚠️ **{need - count}명** 더 필요"
+            else:
+                need_text = f"**{count}명** 선택 · ⚠️ **{count - need}명** 초과"
 
-    def _mode_section_text(self) -> str:
-        if self.mode == MODE_BALANCE:
-            body = "⚖️ **밸런스** · 등록한 티어와 내전 포인트로 실력을 맞춘 안을 최대 3개 보여 줍니다."
-            if self.positions_available:
-                body += (
-                    "\n🧭 포지션 반영 **켬** · `/티어등록`의 1·2지망을 반영합니다."
-                    if self.use_positions
-                    else "\n🧭 포지션 반영 **끔**"
-                )
-        else:
-            body = "🎲 **랜덤** · 실력과 상관없이 무작위로 섞습니다."
-        return f"### 🧮 나누는 방식\n{body}"
+        lines = [f"구성 {format_text} · 방식 **{mode_label}**", need_text]
+        if self.setup.member_ids:
+            mentions = " ".join(f"<@{member_id}>" for member_id in self.setup.member_ids)
+            lines.append(clip(mentions, 1500))
+        return "\n".join(lines)
 
-    def _member_section_text(self) -> str:
-        selected_count = len(self.selected_ids)
-        if self.team_sizes and selected_count == self.required_count:
-            count_text = f"**{selected_count}명** · ✅ 팀 나누기 가능"
-        elif self.team_sizes and selected_count < self.required_count:
-            count_text = f"**{selected_count}명** · ⚠️ **{self.required_count - selected_count}명** 더 선택"
-        elif self.team_sizes:
-            count_text = f"**{selected_count}명** · ⚠️ **{selected_count - self.required_count}명** 초과"
-        else:
-            count_text = f"**{selected_count}명**"
-        return (
-            "### 2️⃣ 멤버 선택\n"
-            f"{count_text}\n"
-            "**👥 멤버 선택**으로 고르거나 **🎙️ 음성 채널 인원**으로 내 음성 채널 인원을 불러오세요. 봇은 제외됩니다."
-        )
-
-    def _selected_members_text(self) -> str:
-        mentions = []
-        for member_id in self.selected_ids:
-            member = self.known_members.get(member_id) or self.guild.get_member(member_id)
-            mentions.append(member.mention if member else f"<@{member_id}>")
-        text = " ".join(mentions)
-        if len(text) > 900:
-            text = text[:896] + "…"
-        return f"**선택된 멤버**\n{text}"
-
+    # ---------------------------------------------------------------- 화면
     def rebuild_items(self) -> None:
         self.clear_items()
+        self.page = min(self.page, self.total_pages - 1)
 
         self.add_item(
             discord.ui.Section(
@@ -537,99 +384,119 @@ class TeamFormationView(HostOnlyLayout):
                 accessory=discord.ui.Thumbnail(self.host.display_avatar.url),
             )
         )
-        self.add_item(discord.ui.TextDisplay(content=self._format_section_text()))
+        self.add_item(discord.ui.TextDisplay(content=self._status_text()))
 
-        preset_row = discord.ui.ActionRow()
-        for label, sizes in FORMAT_PRESETS:
-            selected = self.team_sizes == sizes and self.format_label == label
-            button = discord.ui.Button(
-                label=label,
-                style=discord.ButtonStyle.primary if selected else discord.ButtonStyle.secondary,
-            )
-            button.callback = self._make_preset_callback(label, sizes)
-            preset_row.add_item(button)
-        self.add_item(preset_row)
-
-        is_custom = bool(self.team_sizes) and not any(
-            self.format_label == label and self.team_sizes == sizes for label, sizes in FORMAT_PRESETS
+        format_row = discord.ui.ActionRow()
+        format_select = discord.ui.Select(
+            placeholder="팀 구성",
+            options=[
+                discord.SelectOption(
+                    label=(f"직접 입력: {self.setup.custom_text}" if value == FORMAT_CUSTOM and self.setup.custom_text else label),
+                    value=value,
+                    description=description,
+                    default=value == self.setup.format_key,
+                )
+                for value, label, description in FORMAT_OPTIONS
+            ],
+            min_values=1,
+            max_values=1,
         )
-        custom_row = discord.ui.ActionRow()
-        custom_button = discord.ui.Button(
-            label="직접입력",
-            emoji="✏️",
-            style=discord.ButtonStyle.primary if is_custom else discord.ButtonStyle.secondary,
-        )
-        custom_button.callback = self._custom_format_callback
-        custom_row.add_item(custom_button)
-        self.add_item(custom_row)
+        format_select.callback = self._format_callback
+        format_row.add_item(format_select)
+        self.add_item(format_row)
 
-        self.add_item(section_separator())
-
-        self.add_item(discord.ui.TextDisplay(content=self._mode_section_text()))
         mode_row = discord.ui.ActionRow()
-        random_button = discord.ui.Button(
-            label="랜덤",
-            emoji="🎲",
-            style=discord.ButtonStyle.primary if self.mode == MODE_RANDOM else discord.ButtonStyle.secondary,
+        mode_select = discord.ui.Select(
+            placeholder="나누는 방식",
+            options=[
+                discord.SelectOption(label=label, value=value, description=description, default=value == self.setup.mode_key)
+                for value, label, description in MODE_OPTIONS
+            ],
+            min_values=1,
+            max_values=1,
         )
-        random_button.callback = self._make_mode_callback(MODE_RANDOM)
-        mode_row.add_item(random_button)
-        balance_button = discord.ui.Button(
-            label="밸런스",
-            emoji="⚖️",
-            style=discord.ButtonStyle.primary if self.mode == MODE_BALANCE else discord.ButtonStyle.secondary,
-        )
-        balance_button.callback = self._make_mode_callback(MODE_BALANCE)
-        mode_row.add_item(balance_button)
-        position_on = self.use_positions and self.positions_available
-        position_button = discord.ui.Button(
-            label=f"포지션 반영: {'켬' if position_on else '끔'}",
-            emoji="🧭",
-            style=discord.ButtonStyle.success if position_on else discord.ButtonStyle.secondary,
-            disabled=not self.positions_available,
-        )
-        position_button.callback = self._toggle_positions_callback
-        mode_row.add_item(position_button)
+        mode_select.callback = self._mode_callback
+        mode_row.add_item(mode_select)
         self.add_item(mode_row)
 
         self.add_item(section_separator())
 
-        self.add_item(discord.ui.TextDisplay(content=self._member_section_text()))
-        member_row = discord.ui.ActionRow()
-        picker_button = discord.ui.Button(label="멤버 선택", emoji="👥", style=discord.ButtonStyle.primary)
-        picker_button.callback = self._member_picker_callback
-        member_row.add_item(picker_button)
-        voice_button = discord.ui.Button(
-            label="음성 채널 인원", emoji="🎙️", style=discord.ButtonStyle.secondary
+        query_text = f"`{self.query}` 검색 결과" if self.query else "서버 전체 멤버"
+        self.add_item(
+            discord.ui.TextDisplay(
+                content=(
+                    f"**👥 멤버 선택** · {query_text} **{len(self.filtered)}명** · "
+                    f"페이지 **{self.page + 1}/{self.total_pages}**\n"
+                    "-# 목록을 열어 여러 명을 한 번에 체크하세요. 다른 페이지에서 고른 멤버도 유지됩니다."
+                )
+            )
         )
-        voice_button.callback = self._voice_callback
-        member_row.add_item(voice_button)
-        self.add_item(member_row)
 
-        if self.selected_ids:
-            self.add_item(discord.ui.TextDisplay(content=self._selected_members_text()))
+        page = self.page_members()
+        if page:
+            member_row = discord.ui.ActionRow()
+            selected = set(self.setup.member_ids)
+            member_select = discord.ui.Select(
+                placeholder=f"멤버 선택 ({self.page + 1}/{self.total_pages} 페이지)",
+                options=[
+                    discord.SelectOption(
+                        label=member.display_name[:100],
+                        value=str(member.id),
+                        description=self._member_description(member)[:100],
+                        default=member.id in selected,
+                    )
+                    for member in page
+                ],
+                min_values=0,
+                max_values=len(page),
+            )
+            member_select.callback = self._make_member_callback([member.id for member in page])
+            member_row.add_item(member_select)
+            self.add_item(member_row)
+        else:
+            self.add_item(
+                discord.ui.TextDisplay(content="검색 결과가 없습니다. 다른 이름으로 검색하거나 **검색 해제**를 눌러 주세요.")
+            )
+
+        nav_row = discord.ui.ActionRow()
+        previous = discord.ui.Button(label="이전", emoji="◀", style=discord.ButtonStyle.secondary, disabled=self.page <= 0)
+        previous.callback = self._previous_callback
+        nav_row.add_item(previous)
+        following = discord.ui.Button(
+            label="다음", emoji="▶", style=discord.ButtonStyle.secondary, disabled=self.page >= self.total_pages - 1
+        )
+        following.callback = self._next_callback
+        nav_row.add_item(following)
+        search = discord.ui.Button(label="검색", emoji="🔍", style=discord.ButtonStyle.secondary)
+        search.callback = self._search_callback
+        nav_row.add_item(search)
+        clear_search = discord.ui.Button(label="검색 해제", style=discord.ButtonStyle.secondary, disabled=not self.query)
+        clear_search.callback = self._clear_search_callback
+        nav_row.add_item(clear_search)
+        voice = discord.ui.Button(label="음성 채널 인원", emoji="🎙️", style=discord.ButtonStyle.secondary)
+        voice.callback = self._voice_callback
+        nav_row.add_item(voice)
+        self.add_item(nav_row)
 
         self.add_item(section_separator())
 
-        self.add_item(
-            discord.ui.TextDisplay(
-                content="### 3️⃣ 실행\n인원이 맞으면 **팀 나누기** 버튼을 누르세요."
-            )
-        )
         action_row = discord.ui.ActionRow()
-        split_button = discord.ui.Button(
+        split = discord.ui.Button(
             label="팀 나누기",
-            emoji="⚖️" if self.mode == MODE_BALANCE else "🎲",
+            emoji="🎲" if self.setup.mode_key == MODE_KEY_RANDOM else "⚖️",
             style=discord.ButtonStyle.primary,
         )
-        split_button.callback = self._split_callback
-        action_row.add_item(split_button)
-        clear_button = discord.ui.Button(label="선택 해제", style=discord.ButtonStyle.secondary)
-        clear_button.callback = self._clear_members_callback
-        action_row.add_item(clear_button)
-        reset_button = discord.ui.Button(label="초기화", emoji="🔄", style=discord.ButtonStyle.danger)
-        reset_button.callback = self._reset_callback
-        action_row.add_item(reset_button)
+        split.callback = self._split_callback
+        action_row.add_item(split)
+        custom = discord.ui.Button(label="구성 직접 입력", emoji="✏️", style=discord.ButtonStyle.secondary)
+        custom.callback = self._custom_callback
+        action_row.add_item(custom)
+        clear = discord.ui.Button(label="선택 해제", style=discord.ButtonStyle.secondary, disabled=not self.setup.member_ids)
+        clear.callback = self._clear_callback
+        action_row.add_item(clear)
+        reset = discord.ui.Button(label="초기화", emoji="🔄", style=discord.ButtonStyle.danger)
+        reset.callback = self._reset_callback
+        action_row.add_item(reset)
         self.add_item(action_row)
 
         self.add_item(
@@ -638,134 +505,99 @@ class TeamFormationView(HostOnlyLayout):
             )
         )
 
-    async def _refresh(self, interaction: discord.Interaction) -> None:
+    def _member_description(self, member: discord.Member) -> str:
+        tier = self.cog.store.player(self.guild.id, member.id)["tier"]
+        return f"{tier_text(tier)} · @{member.name}"
+
+    async def refresh(self, interaction: discord.Interaction) -> None:
         self.rebuild_items()
         await interaction.response.edit_message(view=self)
 
-    def _make_preset_callback(self, label: str, sizes: List[int]):
+    # ---------------------------------------------------------------- 동작
+    async def _format_callback(self, interaction: discord.Interaction) -> None:
+        value = (interaction.data or {}).get("values", [FORMAT_AUTO])[0]
+        if value == FORMAT_CUSTOM:
+            await interaction.response.send_modal(CustomFormatModal(self))
+            return
+        self.setup.format_key = value
+        self.setup.custom_text = ""
+        await self.refresh(interaction)
+
+    async def _mode_callback(self, interaction: discord.Interaction) -> None:
+        self.setup.mode_key = (interaction.data or {}).get("values", [MODE_KEY_BALANCE])[0]
+        await self.refresh(interaction)
+
+    def _make_member_callback(self, page_ids: List[int]):
         async def callback(interaction: discord.Interaction) -> None:
-            self.set_format(list(sizes), label=label)
-            await self._refresh(interaction)
+            chosen = [int(value) for value in (interaction.data or {}).get("values", [])]
+            page_set = set(page_ids)
+            kept = [member_id for member_id in self.setup.member_ids if member_id not in page_set or member_id in chosen]
+            added = [member_id for member_id in chosen if member_id not in kept]
+            self.setup.member_ids = kept + added
+            await self.refresh(interaction)
 
         return callback
 
-    def _make_mode_callback(self, mode: str):
-        async def callback(interaction: discord.Interaction) -> None:
-            self.mode = mode
-            await self._refresh(interaction)
+    async def _previous_callback(self, interaction: discord.Interaction) -> None:
+        self.page = max(0, self.page - 1)
+        await self.refresh(interaction)
 
-        return callback
+    async def _next_callback(self, interaction: discord.Interaction) -> None:
+        self.page = min(self.total_pages - 1, self.page + 1)
+        await self.refresh(interaction)
 
-    async def _toggle_positions_callback(self, interaction: discord.Interaction) -> None:
-        self.use_positions = not self.use_positions
-        await self._refresh(interaction)
+    async def _search_callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(MemberSearchModal(self))
 
-    async def _custom_format_callback(self, interaction: discord.Interaction) -> None:
+    async def _clear_search_callback(self, interaction: discord.Interaction) -> None:
+        self.set_query("")
+        await self.refresh(interaction)
+
+    async def _custom_callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(CustomFormatModal(self))
-
-    async def _member_picker_callback(self, interaction: discord.Interaction) -> None:
-        if interaction.guild is None or interaction.message is None:
-            await interaction.response.send_message(
-                "❌ 서버의 팀 정하기 메시지에서만 사용할 수 있습니다.", ephemeral=True
-            )
-            return
-
-        await interaction.response.defer(ephemeral=True)
-        try:
-            if self.member_cache is None:
-                self.member_cache = await fetch_human_members(interaction.guild)
-            members = self.member_cache
-        except discord.HTTPException as exc:
-            await interaction.followup.send(
-                f"❌ 서버 멤버 목록을 불러오지 못했습니다.\n`{exc}`", ephemeral=True
-            )
-            return
-
-        if not members:
-            await interaction.followup.send("❌ 선택 가능한 일반 멤버가 없습니다.", ephemeral=True)
-            return
-
-        tiers = {
-            member.id: self.cog.store.player(self.guild.id, member.id)["tier"] for member in members
-        }
-        picker = MemberPickerView(
-            parent_view=self,
-            members=members,
-            tiers=tiers,
-            owner_id=interaction.user.id,
-            source_message=interaction.message,
-        )
-        await interaction.followup.send(view=picker, ephemeral=True)
 
     async def _voice_callback(self, interaction: discord.Interaction) -> None:
         clicker = self.guild.get_member(interaction.user.id)
-        channel = clicker.voice.channel if clicker and clicker.voice else None
-        if channel is None:
+        ids = voice_member_ids(clicker) if clicker else []
+        ids = [member_id for member_id in ids if member_id in self.member_by_id]
+        if not ids:
             await interaction.response.send_message(
-                "❌ 먼저 음성 채널에 들어간 뒤 눌러 주세요. 지금 들어가 있는 음성 채널의 인원을 불러옵니다.",
+                "❌ 먼저 음성 채널에 들어간 뒤 눌러 주세요. 지금 들어가 있는 음성 채널의 인원을 참가자에 더합니다.",
                 ephemeral=True,
             )
             return
-        humans = [member for member in channel.members if not member.bot]
-        if not humans:
-            await interaction.response.send_message("❌ 음성 채널에 일반 멤버가 없습니다.", ephemeral=True)
-            return
-        self.known_members.update({member.id: member for member in humans})
-        ids = [member.id for member in humans]
-        if self.host.id in ids:
-            ids.remove(self.host.id)
-            ids.insert(0, self.host.id)
-        self.selected_ids = ids
-        await self._refresh(interaction)
+        self.setup.member_ids = list(dict.fromkeys(self.setup.member_ids + ids))
+        await self.refresh(interaction)
 
-    async def _clear_members_callback(self, interaction: discord.Interaction) -> None:
-        self.selected_ids.clear()
-        await self._refresh(interaction)
+    async def _clear_callback(self, interaction: discord.Interaction) -> None:
+        self.setup.member_ids = []
+        await self.refresh(interaction)
 
     async def _reset_callback(self, interaction: discord.Interaction) -> None:
-        self.selected_ids.clear()
-        self.team_sizes = None
-        self.format_label = None
-        self.mode = MODE_BALANCE
-        self.use_positions = False
-        await self._refresh(interaction)
-
-    def _resolve_member(self, member_id: int) -> Optional[discord.Member]:
-        member = self.known_members.get(member_id) or self.guild.get_member(member_id)
-        if member is None and self.member_cache:
-            member = next((m for m in self.member_cache if m.id == member_id), None)
-        return member
+        self.setup = SetupState()
+        self.set_query("")
+        await self.refresh(interaction)
 
     async def _split_callback(self, interaction: discord.Interaction) -> None:
-        resolved = []
-        for member_id in self.selected_ids:
-            member = self._resolve_member(member_id)
-            if member is not None and not member.bot:
-                resolved.append(member)
-        self.selected_ids = [member.id for member in resolved]
-        self.known_members.update({member.id: member for member in resolved})
-
-        if not self.team_sizes or not self.format_label:
-            await interaction.response.send_message("❌ 먼저 팀 구성을 선택해 주세요.", ephemeral=True)
+        # 그사이 서버를 나간 멤버는 뺀다
+        self.setup.member_ids = [m for m in self.setup.member_ids if self.guild.get_member(m) is not None or not self.guild.chunked]
+        count = len(self.setup.member_ids)
+        sizes, label = resolve_format(self.setup, count)
+        if sizes is None:
+            await interaction.response.send_message(f"❌ {label}", ephemeral=True)
             return
-        if len(self.selected_ids) != self.required_count:
+        if sum(sizes) != count:
             await interaction.response.send_message(
-                f"❌ 선택 인원이 맞지 않습니다.\n"
-                f"**{self.format_label}** 구성은 **{self.required_count}명**이 필요합니다. "
-                f"(현재 {len(self.selected_ids)}명 선택)",
+                f"❌ **{label}** 구성은 **{sum(sizes)}명**이 필요한데 지금 **{count}명**을 골랐습니다.",
                 ephemeral=True,
             )
             return
 
         await interaction.response.defer()
-        ordered = self.cog.ordered_ids(self.selected_ids, self.host.id)
+        ordered = self.cog.ordered_ids(self.setup.member_ids, self.host.id)
         try:
             result = await self.cog.compute(
-                self.guild,
-                ordered,
-                self.team_sizes,
-                mode=self.mode,
-                use_positions=self.use_positions,
+                self.guild, ordered, sizes, mode=self.setup.mode, use_positions=self.setup.use_positions
             )
         except ValueError as exc:
             await interaction.followup.send(f"❌ 팀을 나누지 못했습니다.\n`{exc}`", ephemeral=True)
@@ -775,16 +607,14 @@ class TeamFormationView(HostOnlyLayout):
             self.cog,
             self.guild,
             self.host,
-            team_sizes=self.team_sizes,
-            format_label=self.format_label,
-            mode=self.mode,
-            use_positions=self.use_positions,
+            setup=self.setup.copy(),
+            team_sizes=sizes,
+            format_label=label,
             selected_ids=ordered,
-            member_cache=self.member_cache,
-            known_members=self.known_members,
             result=result,
+            members=self.members,
         )
-        result_view.message = interaction.message
+        result_view.message = self.message or interaction.message
         self.stop()
         await interaction.edit_original_response(view=result_view)
 
@@ -797,23 +627,31 @@ class TeamResultView(HostOnlyLayout):
         guild: discord.Guild,
         host: discord.Member,
         *,
+        setup: SetupState,
         team_sizes: List[int],
         format_label: str,
-        mode: str,
-        use_positions: bool,
         selected_ids: List[int],
-        member_cache: Optional[List[discord.Member]],
-        known_members: Dict[int, discord.Member],
         result: BalanceResult,
+        members: Optional[List[discord.Member]] = None,
     ) -> None:
         super().__init__(cog, guild, host)
+        self.members = members
+        self.apply(setup, team_sizes, format_label, selected_ids, result)
+
+    def apply(
+        self,
+        setup: SetupState,
+        team_sizes: List[int],
+        format_label: str,
+        selected_ids: List[int],
+        result: BalanceResult,
+    ) -> None:
+        self.setup = setup
         self.team_sizes = team_sizes
         self.format_label = format_label
-        self.mode = mode
-        self.use_positions = use_positions
+        self.mode = setup.mode
+        self.use_positions = setup.use_positions
         self.selected_ids = selected_ids
-        self.member_cache = member_cache
-        self.known_members = known_members
         self.result = result
         self.pick = 0
         self.rebuild_items()
@@ -904,8 +742,8 @@ class TeamResultView(HostOnlyLayout):
         )
         reshuffle.callback = self._reshuffle_callback
         action_row.add_item(reshuffle)
-        edit = discord.ui.Button(label="멤버 수정", emoji="✏️", style=discord.ButtonStyle.primary)
-        edit.callback = self._edit_members_callback
+        edit = discord.ui.Button(label="설정 바꾸기", emoji="⚙️", style=discord.ButtonStyle.primary)
+        edit.callback = self._edit_setup_callback
         action_row.add_item(edit)
         confirm = discord.ui.Button(label="이 팀으로 확정", emoji="✅", style=discord.ButtonStyle.success)
         confirm.callback = self._confirm_callback
@@ -940,22 +778,21 @@ class TeamResultView(HostOnlyLayout):
         self.rebuild_items()
         await interaction.response.edit_message(view=self)
 
-    async def _edit_members_callback(self, interaction: discord.Interaction) -> None:
-        formation_view = TeamFormationView(
-            self.cog,
-            self.guild,
-            self.host,
-            selected_ids=self.selected_ids,
-            team_sizes=self.team_sizes,
-            format_label=self.format_label,
-            mode=self.mode,
-            use_positions=self.use_positions,
-            member_cache=self.member_cache,
-            known_members=self.known_members,
-        )
-        formation_view.message = interaction.message
+    async def _edit_setup_callback(self, interaction: discord.Interaction) -> None:
+        """같은 메시지를 팀 정하기 화면으로 되돌린다(고른 값 유지, 새 메시지 없음)."""
+        state = self.setup.copy()
+        state.member_ids = list(self.selected_ids)
+        members = self.members
+        if members is None:
+            await interaction.response.defer()
+            members = await fetch_human_members(self.guild)
+        formation = TeamFormationView(self.cog, self.guild, self.host, members, state)
+        formation.message = self.message or interaction.message
         self.stop()
-        await interaction.response.edit_message(view=formation_view)
+        if interaction.response.is_done():
+            await interaction.edit_original_response(view=formation)
+        else:
+            await interaction.response.edit_message(view=formation)
 
     async def _confirm_callback(self, interaction: discord.Interaction) -> None:
         option = self.option
@@ -1332,18 +1169,41 @@ class TeamFormation(commands.Cog):
             return
         ids = [int(slot["user_id"]) for team in match["teams"] for slot in team]
         sizes = [len(team) for team in match["teams"]]
-        view = TeamFormationView(
-            self,
-            guild,
-            interaction.user,
-            selected_ids=[member_id for member_id in ids if guild.get_member(member_id) is not None],
-            team_sizes=sizes,
-            format_label=match.get("format") or ":".join(str(size) for size in sizes),
-            mode=match.get("mode") or MODE_BALANCE,
-            use_positions=any(slot.get("position") for team in match["teams"] for slot in team),
+        format_key, custom_text = state_from_format(
+            match.get("format") or ":".join(str(size) for size in sizes)
         )
-        await interaction.response.send_message(view=view, allowed_mentions=NO_MENTIONS)
-        view.message = await interaction.original_response()
+        if match.get("mode") == MODE_RANDOM:
+            mode_key = MODE_KEY_RANDOM
+        elif any(slot.get("position") for team in match["teams"] for slot in team):
+            mode_key = MODE_KEY_BALANCE_POSITIONS
+        else:
+            mode_key = MODE_KEY_BALANCE
+        state = SetupState(
+            member_ids=[member_id for member_id in ids if guild.get_member(member_id) is not None],
+            format_key=format_key,
+            custom_text=custom_text,
+            mode_key=mode_key,
+        )
+        await self.open_formation(interaction, interaction.user, state)
+
+    async def open_formation(
+        self,
+        interaction: discord.Interaction,
+        host: discord.Member,
+        state: SetupState,
+    ) -> None:
+        """팀 정하기 메시지 하나를 올린다. 멤버 목록을 불러오는 동안 응답 시간이 지나지 않게 먼저 defer."""
+        await interaction.response.defer()
+        try:
+            members = await fetch_human_members(interaction.guild)
+        except discord.HTTPException as exc:
+            await interaction.followup.send(f"❌ 서버 멤버 목록을 불러오지 못했습니다.\n`{exc}`", ephemeral=True)
+            return
+        if not members:
+            await interaction.followup.send("❌ 선택할 수 있는 일반 멤버가 없습니다.", ephemeral=True)
+            return
+        view = TeamFormationView(self, interaction.guild, host, members, state)
+        view.message = await interaction.followup.send(view=view, allowed_mentions=NO_MENTIONS, wait=True)
 
     # ---------------------------------------------------------------- 랭킹 채널
     def build_ranking_view(self, guild: discord.Guild, *, for_board: bool) -> discord.ui.LayoutView:
@@ -1446,7 +1306,7 @@ class TeamFormation(commands.Cog):
         return message
 
     # ---------------------------------------------------------------- 명령
-    @app_commands.command(name="팀정하기", description="팀 구성과 멤버를 골라 랜덤 또는 실력 밸런스로 팀을 나눕니다.")
+    @app_commands.command(name="팀정하기", description="팀 구성·방식과 참가자를 골라 랜덤 또는 실력 밸런스로 팀을 나눕니다.")
     async def team_formation(self, interaction: discord.Interaction) -> None:
         guild = await self._guard_guild(interaction)
         if guild is None:
@@ -1456,9 +1316,7 @@ class TeamFormation(commands.Cog):
             await interaction.response.send_message("❌ 멤버 정보를 확인할 수 없습니다.", ephemeral=True)
             return
 
-        view = TeamFormationView(self, guild, host)
-        await interaction.response.send_message(view=view, allowed_mentions=NO_MENTIONS)
-        view.message = await interaction.original_response()
+        await self.open_formation(interaction, host, SetupState(member_ids=voice_member_ids(host)))
 
     @app_commands.command(name="티어등록", description="내전 팀 밸런스에 쓸 티어와 선호 포지션을 등록합니다.")
     @app_commands.rename(tier="티어", position1="포지션1", position2="포지션2", member="멤버")
