@@ -390,6 +390,23 @@ class TeamFormationView(HostOnlyLayout):
                 accessory=discord.ui.Thumbnail(self.host.display_avatar.url),
             )
         )
+
+        ranked_row = discord.ui.ActionRow()
+        for value, label, emoji in ((True, "내전 (포인트 반영)", "🏆"), (False, "친선전 (포인트 없음)", "🎉")):
+            selected = self.setup.ranked == value
+            button = discord.ui.Button(
+                label=label,
+                emoji=emoji,
+                style=(
+                    (discord.ButtonStyle.success if value else discord.ButtonStyle.primary)
+                    if selected
+                    else discord.ButtonStyle.secondary
+                ),
+            )
+            button.callback = self._make_ranked_callback(value)
+            ranked_row.add_item(button)
+        self.add_item(ranked_row)
+
         self.add_item(discord.ui.TextDisplay(content=self._status_text()))
 
         format_row = discord.ui.ActionRow()
@@ -494,14 +511,7 @@ class TeamFormationView(HostOnlyLayout):
         )
         split.callback = self._split_callback
         action_row.add_item(split)
-        ranked = discord.ui.Button(
-            label="내전 (포인트 반영)" if self.setup.ranked else "친선전 (포인트 없음)",
-            emoji="🏆" if self.setup.ranked else "🎉",
-            style=discord.ButtonStyle.success if self.setup.ranked else discord.ButtonStyle.secondary,
-        )
-        ranked.callback = self._ranked_callback
-        action_row.add_item(ranked)
-        custom =discord.ui.Button(label="구성 직접 입력", emoji="✏️", style=discord.ButtonStyle.secondary)
+        custom = discord.ui.Button(label="구성 직접 입력", emoji="✏️", style=discord.ButtonStyle.secondary)
         custom.callback = self._custom_callback
         action_row.add_item(custom)
         clear = discord.ui.Button(label="선택 해제", style=discord.ButtonStyle.secondary, disabled=not self.setup.member_ids)
@@ -514,10 +524,7 @@ class TeamFormationView(HostOnlyLayout):
 
         self.add_item(
             discord.ui.TextDisplay(
-                content=(
-                    "-# 🏆/🎉 버튼으로 내전(승패가 포인트에 반영)과 친선전(포인트 없이 즐기기)을 바꿀 수 있습니다\n"
-                    f"-# 주최자·서버 관리자만 조작할 수 있습니다 · {int(VIEW_TIMEOUT // 60)}분 동안 사용이 없으면 만료"
-                )
+                content=f"-# 주최자·서버 관리자만 조작할 수 있습니다 · {int(VIEW_TIMEOUT // 60)}분 동안 사용이 없으면 만료"
             )
         )
 
@@ -543,9 +550,12 @@ class TeamFormationView(HostOnlyLayout):
         self.setup.mode_key = (interaction.data or {}).get("values", [MODE_KEY_BALANCE])[0]
         await self.refresh(interaction)
 
-    async def _ranked_callback(self, interaction: discord.Interaction) -> None:
-        self.setup.ranked = not self.setup.ranked
-        await self.refresh(interaction)
+    def _make_ranked_callback(self, ranked: bool):
+        async def callback(interaction: discord.Interaction) -> None:
+            self.setup.ranked = ranked
+            await self.refresh(interaction)
+
+        return callback
 
     def _make_member_callback(self, page_ids: List[int]):
         async def callback(interaction: discord.Interaction) -> None:
