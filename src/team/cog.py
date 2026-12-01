@@ -31,6 +31,7 @@ from team.store import (
     MATCH_RECORDED,
     MATCH_UNDONE,
     ScrimStore,
+    is_ranked,
 )
 
 FORMAT_PRESETS: List[tuple] = [
@@ -164,6 +165,7 @@ class SetupState:
     format_key: str = FORMAT_AUTO
     custom_text: str = ""
     mode_key: str = MODE_KEY_BALANCE
+    ranked: bool = True  # True: 승패가 내전 포인트에 반영, False: 친선전(포인트 없음)
 
     @property
     def mode(self) -> str:
@@ -174,7 +176,11 @@ class SetupState:
         return self.mode_key == MODE_KEY_BALANCE_POSITIONS
 
     def copy(self) -> "SetupState":
-        return SetupState(list(self.member_ids), self.format_key, self.custom_text, self.mode_key)
+        return SetupState(list(self.member_ids), self.format_key, self.custom_text, self.mode_key, self.ranked)
+
+
+def ranked_text(ranked: bool) -> str:
+    return "🏆 내전 (포인트 반영)" if ranked else "🎉 친선전 (포인트 없음)"
 
 
 def resolve_format(state: SetupState, count: int) -> tuple:
@@ -366,7 +372,7 @@ class TeamFormationView(HostOnlyLayout):
             else:
                 need_text = f"**{count}명** 선택 · ⚠️ **{count - need}명** 초과"
 
-        lines = [f"구성 {format_text} · 방식 **{mode_label}**", need_text]
+        lines = [f"구성 {format_text} · 방식 **{mode_label}** · **{ranked_text(self.setup.ranked)}**", need_text]
         if self.setup.member_ids:
             mentions = " ".join(f"<@{member_id}>" for member_id in self.setup.member_ids)
             lines.append(clip(mentions, 1500))
@@ -488,7 +494,14 @@ class TeamFormationView(HostOnlyLayout):
         )
         split.callback = self._split_callback
         action_row.add_item(split)
-        custom = discord.ui.Button(label="구성 직접 입력", emoji="✏️", style=discord.ButtonStyle.secondary)
+        ranked = discord.ui.Button(
+            label="내전 (포인트 반영)" if self.setup.ranked else "친선전 (포인트 없음)",
+            emoji="🏆" if self.setup.ranked else "🎉",
+            style=discord.ButtonStyle.success if self.setup.ranked else discord.ButtonStyle.secondary,
+        )
+        ranked.callback = self._ranked_callback
+        action_row.add_item(ranked)
+        custom =discord.ui.Button(label="구성 직접 입력", emoji="✏️", style=discord.ButtonStyle.secondary)
         custom.callback = self._custom_callback
         action_row.add_item(custom)
         clear = discord.ui.Button(label="선택 해제", style=discord.ButtonStyle.secondary, disabled=not self.setup.member_ids)
@@ -501,7 +514,10 @@ class TeamFormationView(HostOnlyLayout):
 
         self.add_item(
             discord.ui.TextDisplay(
-                content=f"-# 주최자·서버 관리자만 조작할 수 있습니다 · {int(VIEW_TIMEOUT // 60)}분 동안 사용이 없으면 만료"
+                content=(
+                    "-# 🏆/🎉 버튼으로 내전(승패가 포인트에 반영)과 친선전(포인트 없이 즐기기)을 바꿀 수 있습니다\n"
+                    f"-# 주최자·서버 관리자만 조작할 수 있습니다 · {int(VIEW_TIMEOUT // 60)}분 동안 사용이 없으면 만료"
+                )
             )
         )
 
@@ -525,6 +541,10 @@ class TeamFormationView(HostOnlyLayout):
 
     async def _mode_callback(self, interaction: discord.Interaction) -> None:
         self.setup.mode_key = (interaction.data or {}).get("values", [MODE_KEY_BALANCE])[0]
+        await self.refresh(interaction)
+
+    async def _ranked_callback(self, interaction: discord.Interaction) -> None:
+        self.setup.ranked = not self.setup.ranked
         await self.refresh(interaction)
 
     def _make_member_callback(self, page_ids: List[int]):
@@ -665,7 +685,8 @@ class TeamResultView(HostOnlyLayout):
         total = len(option.teams)
         header = "## ⚖️ 팀 밸런스 결과" if self.mode == MODE_BALANCE else "## 🎲 팀 배정 결과"
         summary = (
-            f"**{self.format_label}** · {sum(self.team_sizes)}명 · 주최 **{self.host.display_name}**"
+            f"**{self.format_label}** · {sum(self.team_sizes)}명 · **{ranked_text(self.setup.ranked)}** · "
+            f"주최 **{self.host.display_name}**"
         )
         if self.mode == MODE_BALANCE:
             summary += (
@@ -750,11 +771,12 @@ class TeamResultView(HostOnlyLayout):
         action_row.add_item(confirm)
         self.add_item(action_row)
 
-        note = (
-            "확정하면 승패 버튼이 생기고, 결과를 누르면 내전 포인트에 반영됩니다."
-            if len(self.team_sizes) == 2
-            else "3팀 이상 구성은 승패를 기록하지 않고 확정만 합니다."
-        )
+        if len(self.team_sizes) != 2:
+            note = "3팀 이상 구성은 승패를 기록하지 않고 확정만 합니다."
+        elif self.setup.ranked:
+            note = "확정하면 승패 버튼이 생기고, 결과를 누르면 내전 포인트에 반영됩니다."
+        else:
+            note = "친선전이라 승패를 눌러도 내전 포인트·전적에는 반영되지 않습니다. '설정 바꾸기'에서 내전으로 바꿀 수 있습니다."
         self.add_item(
             discord.ui.TextDisplay(
                 content=f"-# {note} · {int(VIEW_TIMEOUT // 60)}분 동안 사용이 없으면 만료"
@@ -811,6 +833,7 @@ class TeamResultView(HostOnlyLayout):
                 ],
                 channel_id=interaction.channel_id,
                 message_id=interaction.message.id if interaction.message else None,
+                ranked=self.setup.ranked,
             )
             view = build_match_view(self.cog, self.guild, match)
         else:
@@ -838,21 +861,27 @@ def build_match_view(cog: "TeamFormation", guild: discord.Guild, match: dict) ->
     match_id = int(match["id"])
     total = len(match["teams"])
     changes = match.get("elo_changes") or {}
+    ranked = is_ranked(match)
+    kind = "내전" if ranked else "친선전"
 
     if status == MATCH_PENDING:
-        header = f"## ✅ 내전 확정 · #{match_id}"
-        sub = "경기가 끝나면 주최자나 서버 관리자가 이긴 팀을 눌러 주세요. 내전 포인트에 바로 반영됩니다."
+        header = f"## ✅ {kind} 확정 · #{match_id}"
+        sub = (
+            "경기가 끝나면 주최자나 서버 관리자가 이긴 팀을 눌러 주세요. 내전 포인트에 바로 반영됩니다."
+            if ranked
+            else "경기가 끝나면 이긴 팀을 눌러 주세요. 친선전이라 내전 포인트·전적에는 반영되지 않습니다."
+        )
     elif status == MATCH_RECORDED:
-        header = f"## 🏆 내전 결과 · #{match_id}"
+        header = f"## {'🏆' if ranked else '🎉'} {kind} 결과 · #{match_id}"
         sub = f"{team_title(int(match['winner']), total)} **승리** · 기록 <@{match.get('recorded_by')}>"
     elif status == MATCH_UNDONE:
-        header = f"## ↩️ 기록이 취소된 내전 · #{match_id}"
+        header = f"## ↩️ 기록이 취소된 {kind} · #{match_id}"
         sub = "서버 관리자가 이 경기의 결과 기록을 되돌렸습니다. 포인트도 원래대로 돌아갔습니다."
     else:
-        header = f"## ❌ 취소된 내전 · #{match_id}"
+        header = f"## ❌ 취소된 {kind} · #{match_id}"
         sub = "결과를 기록하지 않고 취소했습니다."
 
-    lines = [header, f"**{match.get('format')}** · 주최 <@{match.get('host_id')}>", sub]
+    lines = [header, f"**{match.get('format')}** · {ranked_text(ranked)} · 주최 <@{match.get('host_id')}>", sub]
     for index, team in enumerate(match["teams"]):
         won = status == MATCH_RECORDED and int(match["winner"]) == index
         team_lines = []
@@ -879,7 +908,8 @@ def build_match_view(cog: "TeamFormation", guild: discord.Guild, match: dict) ->
     else:
         row.add_item(MatchRematchButton(match_id))
     view.add_item(row)
-    view.add_item(discord.ui.TextDisplay(content=f"-# 내전 #{match_id} · 시즌 {match.get('season', 1)}"))
+    footer = f"-# 내전 #{match_id} · 시즌 {match.get('season', 1)}" if ranked else f"-# 친선전 #{match_id} · 포인트 미반영"
+    view.add_item(discord.ui.TextDisplay(content=footer))
     return view
 
 
@@ -1118,12 +1148,16 @@ class TeamFormation(commands.Cog):
                 await interaction.response.edit_message(view=build_match_view(self, guild, match))
                 await interaction.followup.send("ℹ️ 이미 처리된 경기입니다.", ephemeral=True)
                 return
-            ranks_before = self.current_ranks(guild)
-            teams = [
-                [RatedPlayer(row["user_id"], row["elo"], row["games"]) for row in rows]
-                for rows in self.store.rated_inputs(guild.id, match)
-            ]
-            changes = team_elo_updates(teams, team)
+            ranked = is_ranked(match)
+            if ranked:
+                ranks_before = self.current_ranks(guild)
+                teams = [
+                    [RatedPlayer(row["user_id"], row["elo"], row["games"]) for row in rows]
+                    for rows in self.store.rated_inputs(guild.id, match)
+                ]
+                changes = team_elo_updates(teams, team)
+            else:
+                changes = []  # 친선전: 승리 팀만 기록
             match = await self.store.record_result(
                 guild.id,
                 match_id,
@@ -1131,12 +1165,14 @@ class TeamFormation(commands.Cog):
                 changes=changes,
                 recorded_by=interaction.user.id,
             )
-            await self.store.update_board_state(
-                guild.id, previous_ranks=ranks_before, last_match_id=match_id
-            )
+            if ranked:
+                await self.store.update_board_state(
+                    guild.id, previous_ranks=ranks_before, last_match_id=match_id
+                )
 
         await interaction.response.edit_message(view=build_match_view(self, guild, match))
-        self.schedule_board_update(guild)
+        if ranked:
+            self.schedule_board_update(guild)
 
     async def handle_cancel(self, interaction: discord.Interaction, match_id: int) -> None:
         guild = interaction.guild
@@ -1183,6 +1219,7 @@ class TeamFormation(commands.Cog):
             format_key=format_key,
             custom_text=custom_text,
             mode_key=mode_key,
+            ranked=is_ranked(match),
         )
         await self.open_formation(interaction, interaction.user, state)
 

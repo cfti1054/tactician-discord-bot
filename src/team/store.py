@@ -32,6 +32,11 @@ def now_iso() -> str:
     return datetime.now(KST).isoformat(timespec="seconds")
 
 
+def is_ranked(match: Dict[str, Any]) -> bool:
+    """내전 포인트에 반영하는 경기인지. 예전 기록(값 없음)은 포인트 경기로 본다."""
+    return match.get("ranked", True) is not False
+
+
 class ScrimStore:
     def __init__(self, filepath: Optional[str] = None) -> None:
         self.filepath = filepath or os.getenv("SCRIM_FILE") or DEFAULT_FILE
@@ -158,6 +163,7 @@ class ScrimStore:
         teams: Sequence[Sequence[Dict[str, Any]]],
         channel_id: Optional[int],
         message_id: Optional[int],
+        ranked: bool = True,
     ) -> Dict[str, Any]:
         guild = self.guild(guild_id)
         match_id = int(guild["next_match_id"])
@@ -169,6 +175,7 @@ class ScrimStore:
             "host_id": str(host_id),
             "format": format_label,
             "mode": mode,
+            "ranked": bool(ranked),
             "teams": [[dict(slot) for slot in team] for team in teams],
             "channel_id": str(channel_id) if channel_id else None,
             "message_id": str(message_id) if message_id else None,
@@ -223,7 +230,8 @@ class ScrimStore:
             raise ValueError(match["status"])
         winners = {str(slot["user_id"]) for slot in match["teams"][winner]}
         record: Dict[str, Dict[str, int]] = {}
-        for change in changes:
+        # 친선전은 승리 팀만 남기고 포인트·승패는 건드리지 않는다
+        for change in changes if is_ranked(match) else ():
             player = self._ensure_player(guild_id, change.user_id)
             player["elo"] = change.after
             if change.user_id in winners:
@@ -253,7 +261,7 @@ class ScrimStore:
     def last_recorded_match(self, guild_id: int) -> Optional[Dict[str, Any]]:
         season = self.guild(guild_id)["season"]
         for match in reversed(self.matches(guild_id)):
-            if match.get("status") == MATCH_RECORDED and match.get("season") == season:
+            if match.get("status") == MATCH_RECORDED and match.get("season") == season and is_ranked(match):
                 return match
         return None
 
