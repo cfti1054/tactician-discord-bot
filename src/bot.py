@@ -274,6 +274,39 @@ async def on_ready():
         print("멤버목록 채널이 아직 생성되지 않았습니다.")
 
 
+def guide_url() -> Optional[str]:
+    """사용법 페이지 주소. GUIDE_URL 우선, 없으면 Railway 공개 도메인 + /guide."""
+    explicit = os.getenv("GUIDE_URL", "").strip()
+    if explicit:
+        return explicit
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+    if domain:
+        return f"https://{domain}/guide"
+    return None
+
+
+@bot.tree.command(name="도움말", description="봇 명령어 사용법 페이지 링크를 받습니다.")
+async def help_command(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="📖 Tactician Bot 사용법",
+        description=(
+            "채팅창에 `/`를 입력하면 명령 목록이 나옵니다.\n\n"
+            "**⚔️ 내전·팀** `/팀정하기` `/티어등록` `/내전랭킹` `/내전전적`\n"
+            "**📢 공지·서버** `/공지` `/공지설정` `/멤버목록` `/채팅삭제` `/명령설정`\n"
+            "**📊 활동·출석** `/출석조회` `/활동통계`\n"
+            "**🎮 게임 소식** `/tft패치` `/tft소식` `/스팀할인`"
+        ),
+        color=discord.Color.gold(),
+    )
+    url = guide_url()
+    view = None
+    if url:
+        embed.set_footer(text="아래 버튼을 누르면 브라우저에서 자세한 사용법이 열립니다.")
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="사용법 페이지 열기", emoji="📖", url=url))
+    await interaction.response.send_message(embed=embed, view=view or discord.utils.MISSING, ephemeral=True)
+
+
 @bot.tree.command(name="ping", description="봇이 살아있는지 확인합니다.")
 async def ping(interaction: discord.Interaction):
     await interaction.response.send_message("🏓 Pong!")

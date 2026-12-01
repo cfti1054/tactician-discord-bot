@@ -13,6 +13,9 @@ data/config.json
 data/activity.json
 data/tft_digest.json
 data/steam_digest.json
+data/scrim.json
+data/scrim.json.tmp
+data/scrim.json.corrupt-*
 
 # Python
 __pycache__/

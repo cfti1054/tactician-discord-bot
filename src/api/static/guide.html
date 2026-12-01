@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tactician Bot 사용법</title>
+<meta name="description" content="Tactician Bot 디스코드 명령어 사용법: 팀 나누기, 내전 포인트, 공지, 활동 집계, TFT·Steam 알림">
+<link rel="icon" href="/guide/bot.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* 레이아웃: 상단 소개 + 빠른 시작 단계 + 분류별 명령 카드 목록(검색 필터) + 계산 규칙 + 자주 묻는 질문.
+   봇 로고의 남색 바탕·금색 테두리·청록 발광을 그대로 가져온 어두운 한 가지 모습. */
+:root {
+  color-scheme: dark;
+  --bg: #0c0e1b;
+  --bg-2: #10132a;
+  --panel: #151a36;
+  --panel-2: #1b2146;
+  --line: #2a3163;
+  --fg: #e9eaf4;
+  --muted: #a4a9c9;
+  --gold: #d9ad4f;
+  --gold-soft: rgba(217, 173, 79, 0.14);
+  --cyan: #52d6ff;
+  --cyan-soft: rgba(82, 214, 255, 0.12);
+  --violet: #8b78f0;
+  --ok: #5fd39a;
+  --warn: #f3c25f;
+  --danger: #ff8a93;
+  --font-display: "Cinzel", "Times New Roman", serif;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: radial-gradient(1200px 500px at 50% -120px, #1d2357 0%, transparent 70%), var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15.5px;
+  line-height: 1.7;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-block: 40px 72px;
+  padding-left: max(18px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { margin: 0; line-height: 1.3; text-wrap: balance; }
+p { margin: 0; }
+a { color: var(--cyan); }
+code, kbd {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+/* 머리말 */
+.hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 24px; align-items: center; }
+.hero img { width: 112px; height: 112px; border-radius: 50%; box-shadow: 0 0 0 2px var(--gold), 0 0 40px rgba(82, 214, 255, 0.25); }
+.wordmark { font-family: var(--font-display); letter-spacing: 0.08em; color: var(--gold); font-size: 0.95rem; }
+.hero h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); font-weight: 700; margin-top: 2px; }
+.hero p { color: var(--muted); margin-top: 8px; max-width: 62ch; }
+@media (max-width: 560px) { .hero { grid-template-columns: minmax(0, 1fr); justify-items: start; } .hero img { width: 84px; height: 84px; } }
+
+.tools { position: sticky; top: 0; z-index: 5; margin-top: 28px; padding-block: 12px; background: linear-gradient(var(--bg) 70%, transparent); display: grid; gap: 10px; }
+.search { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.search:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--cyan-soft); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--fg); font: inherit; }
+.search input::placeholder { color: var(--muted); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips a { text-decoration: none; color: var(--muted); font-size: 0.86rem; border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; background: var(--bg-2); }
+.chips a:hover, .chips a:focus-visible { color: var(--fg); border-color: var(--gold); outline: none; }
+
+section { margin-top: 44px; display: grid; gap: 16px; scroll-margin-top: 120px; }
+.eyebrow { font-size: 0.74rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
+section > header h2 { font-size: 1.4rem; margin-top: 2px; }
+section > header p { color: var(--muted); margin-top: 6px; max-width: 70ch; }
+
+/* 빠른 시작 */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; counter-reset: step; }
+.steps li { counter-increment: step; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 6px; align-content: start; font-size: 0.92rem; min-width: 0; }
+.steps li::before { content: counter(step); font-family: var(--font-display); color: var(--gold); font-size: 1.3rem; line-height: 1; }
+.steps b { font-weight: 600; }
+@media (max-width: 900px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+
+/* 명령 카드 */
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card.key { border-color: rgba(217, 173, 79, 0.55); background: linear-gradient(180deg, var(--gold-soft), transparent 70%), var(--panel); }
+.card-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmd { font-family: var(--font-mono); font-size: 1.02rem; color: var(--cyan); font-weight: 500; }
+.badge { font-size: 0.72rem; font-weight: 600; border-radius: 999px; padding: 1px 9px; border: 1px solid currentColor; white-space: nowrap; }
+.badge.all { color: var(--ok); }
+.badge.mod { color: var(--warn); }
+.badge.new { color: var(--gold); background: var(--gold-soft); }
+.card p { color: var(--fg); }
+.opts { display: grid; gap: 4px; font-size: 0.88rem; margin: 0; padding: 0; list-style: none; }
+.opts li { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 10px; color: var(--muted); }
+.opts li span:first-child { font-family: var(--font-mono); color: var(--fg); font-size: 0.85rem; }
+.opts .req { color: var(--danger); font-size: 0.72rem; margin-left: 4px; font-family: var(--font-body); }
+.tip { font-size: 0.86rem; color: var(--muted); border-left: 2px solid var(--violet); padding-left: 10px; }
+.empty { color: var(--muted); padding: 18px; border: 1px dashed var(--line); border-radius: 10px; text-align: center; }
+
+/* 표 */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 0.78rem; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; background: var(--panel-2); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { white-space: nowrap; color: var(--gold); font-weight: 600; }
+
+/* FAQ */
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+details + details { margin-top: 8px; }
+summary { cursor: pointer; font-weight: 600; }
+summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; border-radius: 4px; }
+details p { color: var(--muted); margin-top: 8px; }
+
+footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <img src="/guide/bot.png" alt="Tactician Bot 로고" width="112" height="112" onerror="this.onerror=null;this.src='bot.png'">
+    <div>
+      <div class="wordmark">TACTICIAN BOT</div>
+      <h1>명령어 사용법</h1>
+      <p>채팅창에 <code>/</code>를 입력하면 명령 목록이 나옵니다. 내전 팀 나누기와 포인트, 공지, 활동 집계, TFT 패치·Steam 할인 알림을 한곳에서 쓸 수 있습니다.</p>
+    </div>
+  </header>
+
+  <div class="tools">
+    <label class="search" for="q">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="#a4a9c9" stroke-width="2"/><path d="M20 20l-4-4" stroke="#a4a9c9" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="명령어나 기능 검색 (예: 팀, 랭킹, 공지)" autocomplete="off">
+    </label>
+    <nav class="chips" aria-label="분류 바로가기">
+      <a href="#start">빠른 시작</a>
+      <a href="#scrim">내전·팀</a>
+      <a href="#server">공지·서버</a>
+      <a href="#activity">활동·출석</a>
+      <a href="#news">게임 소식</a>
+      <a href="#rules">포인트 계산</a>
+      <a href="#faq">자주 묻는 질문</a>
+    </nav>
+  </div>
+
+  <section id="start">
+    <header>
+      <div class="eyebrow">Quick start</div>
+      <h2>내전 팀 나누기, 이렇게 시작하세요</h2>
+      <p>처음 한 번만 티어를 등록하면 그다음부터는 <code>/팀정하기</code>만 쓰면 됩니다.</p>
+    </header>
+    <ol class="steps">
+      <li><b>티어 등록</b><span><code>/티어등록</code>으로 내 티어와 1·2지망 포지션을 저장합니다.</span></li>
+      <li><b>팀 정하기 열기</b><span><code>/팀정하기</code>를 입력하면 메시지 하나가 올라옵니다. 내가 있는 음성 채널 인원이 미리 선택돼 있어요.</span></li>
+      <li><b>고르기</b><span><b>팀 구성</b>·<b>나누는 방식</b> 목록을 고르고, 멤버 목록에서 참가자를 체크한 뒤 <b>팀 나누기</b>를 누릅니다.</span></li>
+      <li><b>안 고르고 확정</b><span>같은 메시지가 결과로 바뀝니다. 1·2·3안을 비교하고 <b>이 팀으로 확정</b>을 누릅니다.</span></li>
+      <li><b>결과 기록</b><span>경기가 끝나면 <b>블루팀 승리</b> 또는 <b>레드팀 승리</b>를 누릅니다. 포인트와 랭킹이 바로 바뀝니다.</span></li>
+    </ol>
+  </section>
+
+  <div id="groups"></div>
+  <p class="empty" id="no-result" hidden>검색 결과가 없습니다. 다른 단어로 찾아보세요.</p>
+
+  <section id="rules">
+    <header>
+      <div class="eyebrow">How points work</div>
+      <h2>내전 포인트와 팀 밸런스 계산</h2>
+      <p>밸런스 모드는 티어를 중심으로 실력을 맞추고, 내전을 할수록 봇에 쌓인 포인트가 조금씩 반영됩니다.</p>
+    </header>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>항목</th><th>규칙</th></tr></thead>
+        <tbody>
+          <tr><td>티어값</td><td>아이언 600 · 브론즈 800 · 실버 1000 · 골드 1200 · 플래티넘 1400 · 에메랄드 1600 · 다이아몬드 1800 · 마스터 이상 2000 · 언랭·미등록 1000</td></tr>
+          <tr><td>실력값</td><td>티어값이 중심입니다. 이번 시즌 내전 판수가 늘수록 내전 포인트가 섞이며, 10판부터 최대 20%까지 반영됩니다.</td></tr>
+          <tr><td>2팀 밸런스</td><td>가능한 모든 나누기를 비교해 두 팀 평균 실력 차가 가장 작은 3안을 보여 줍니다. 포지션 반영을 켜면 1지망·2지망에 맞게 배치되는 안을 우선합니다. 같은 멤버면 항상 같은 결과가 나옵니다.</td></tr>
+          <tr><td>3팀 이상</td><td>가장 강한 팀과 가장 약한 팀의 평균 차가 작은 안을 찾습니다. 포지션은 반영하지 않습니다.</td></tr>
+          <tr><td>시작 포인트</td><td>1000점</td></tr>
+          <tr><td>포인트 변동</td><td>이길 확률이 낮았던 팀이 이길수록 많이 오릅니다. 처음 10판은 변동 폭이 크고(최대 40), 이후에는 최대 32입니다. 지면 이길 때의 절반만 깎입니다.</td></tr>
+          <tr><td>시즌</td><td>관리자가 <code>/내전초기화</code>를 하면 모두 1000점·0승 0패로 돌아가고 새 시즌이 시작됩니다. 티어와 지난 경기 기록은 남습니다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="faq">
+    <header>
+      <div class="eyebrow">FAQ</div>
+      <h2>자주 묻는 질문</h2>
+    </header>
+    <div>
+      <details><summary>명령어가 목록에 안 보여요.</summary><p>서버 관리자가 <code>/명령설정</code>으로 특정 역할만 쓰도록 제한했거나, 서버 관리 권한이 필요한 명령일 수 있습니다. 표시된 권한 배지를 확인해 주세요.</p></details>
+      <details><summary>팀 정하기 버튼을 눌렀는데 "주최자만 조작할 수 있습니다"라고 나와요.</summary><p>팀 결과 메시지는 명령을 실행한 사람과 서버 관리자만 조작할 수 있습니다. 직접 팀을 나누려면 <code>/팀정하기</code>를 새로 실행하세요.</p></details>
+      <details><summary>버튼이 회색으로 잠겼어요.</summary><p>팀 결과 메시지는 30분 동안 쓰지 않으면 만료됩니다. <code>/팀정하기</code>를 다시 실행해 주세요. 확정된 경기의 승패 버튼은 만료되지 않습니다.</p></details>
+      <details><summary>멤버 목록에 친구가 안 보여요.</summary><p>멤버 목록은 이름순으로 25명씩 페이지가 나뉩니다. <b>▶ 다음</b>으로 넘기거나 <b>🔍 검색</b>으로 닉네임·사용자명을 찾아 주세요. 다른 페이지에서 고른 멤버는 그대로 유지되고, 고를 수 있는 인원에는 제한이 없습니다.</p></details>
+      <details><summary>"티어 미등록"이라고 나와요.</summary><p>티어를 등록하지 않은 멤버는 실버(1000)와 같은 값으로 계산합니다. 본인이 <code>/티어등록</code>을 하거나 관리자가 <code>/티어등록 멤버:</code>로 대신 등록할 수 있습니다.</p></details>
+      <details><summary>결과를 잘못 눌렀어요.</summary><p>서버 관리자가 <code>/내전기록취소</code>로 마지막 결과부터 하나씩 되돌릴 수 있습니다. 포인트와 승패도 함께 원래대로 돌아갑니다.</p></details>
+    </div>
+  </section>
+
+  <footer>
+    <span>Tactician Bot · 명령어 사용법</span>
+    <span>디스코드에서 <code>/도움말</code>을 입력하면 이 페이지 링크를 받을 수 있습니다.</span>
+  </footer>
+</div>
+
+<script>
+const ALL = { label: "누구나", cls: "all" };
+const MANAGE = { label: "서버 관리", cls: "mod" };
+const MESSAGES = { label: "메시지 관리", cls: "mod" };
+
+const GROUPS = [
+  {
+    id: "scrim", eyebrow: "Scrim", title: "내전·팀",
+    desc: "팀을 나누고, 결과를 기록해 내전 포인트와 랭킹을 관리합니다. 기록은 서버마다 따로 저장됩니다.",
+    commands: [
+      { name: "팀정하기", perm: ALL, key: true,
+        desc: "메시지 하나 안에서 팀 구성·방식·참가자를 고르고 팀을 나눕니다. 고를 때마다 새 메시지가 올라오지 않고 그 메시지가 바뀝니다(오류 안내만 따로 뜸).",
+        opts: [],
+        tips: [
+          "참가자: 서버 전체 멤버(봇 제외)가 25명씩 페이지로 나오고, 여러 명을 한 번에 체크할 수 있어요. 인원 제한 없음.",
+          "🔍 검색으로 이름을 찾고, 🎙️ 음성 채널 인원으로 내 음성 채널 인원을 한 번에 더할 수 있어요.",
+          "팀 구성: 자동 2팀 · 2:2 · 3:3 · 4:4 · 5:5 · 2:2:2:2, 또는 직접 입력(예: 3:3:2)",
+          "방식: ⚖️ 밸런스(1·2·3안) / ⚖️ 밸런스 + 포지션(2팀, 한 팀 5명 이하) / 🎲 랜덤",
+          "결과의 ⚙️ 설정 바꾸기를 누르면 같은 메시지가 고른 값 그대로 팀 정하기 화면으로 돌아갑니다.",
+          "확정 후 블루팀·레드팀 승리 버튼으로 결과를 기록하면 포인트가 반영됩니다. 3팀 이상은 확정만 됩니다.",
+        ] },
+      { name: "티어등록", perm: ALL, key: true,
+        desc: "팀 밸런스에 쓸 티어와 선호 포지션을 저장합니다. 다른 멤버 대신 등록하는 건 서버 관리자만 할 수 있습니다.",
+        opts: [["티어", "솔로랭크 티어", true], ["포지션1", "1지망 포지션"], ["포지션2", "2지망 포지션"], ["멤버", "대신 등록할 멤버 (관리자)"]],
+        tips: ["예: /티어등록 티어:골드 포지션1:미드 포지션2:탑"] },
+      { name: "내전랭킹", perm: ALL,
+        desc: "내전 포인트 순위를 나만 보이게 확인합니다. 1판 이상 한 현재 서버 멤버가 표시됩니다.",
+        opts: [] },
+      { name: "내전전적", perm: ALL,
+        desc: "티어·포인트·승패·순위와 최근 5경기 포인트 변동을 봅니다.",
+        opts: [["멤버", "조회할 멤버 (비우면 본인)"]] },
+      { name: "내전랭킹채널", perm: MANAGE,
+        desc: "지정한 채널에 랭킹 메시지를 올려 고정하고, 결과가 기록될 때마다 같은 메시지를 자동으로 고칩니다.",
+        opts: [["채널", "랭킹 채널 (비우면 자동 갱신 끄기)"]],
+        tips: ["멤버는 읽기만 할 수 있는 채널을 추천합니다."] },
+      { name: "내전기록취소", perm: MANAGE,
+        desc: "이번 시즌의 마지막 결과 기록을 되돌립니다. 확인 버튼을 누르면 포인트와 승패가 기록 전으로 돌아갑니다.",
+        opts: [] },
+      { name: "내전초기화", perm: MANAGE,
+        desc: "모든 멤버의 포인트를 1000, 승패를 0으로 돌리고 새 시즌을 시작합니다. 티어와 지난 기록은 남습니다.",
+        opts: [] },
+    ],
+  },
+  {
+    id: "server", eyebrow: "Server", title: "공지·서버",
+    desc: "공지 작성, 멤버 목록, 채팅 정리, 명령 권한 설정을 합니다.",
+    commands: [
+      { name: "도움말", perm: ALL, desc: "이 사용법 페이지 링크를 받습니다.", opts: [] },
+      { name: "ping", perm: ALL, desc: "봇이 응답하는지 확인합니다.", opts: [] },
+      { name: "공지설정", perm: ALL, desc: "공지를 올릴 채널을 정합니다.", opts: [["channel", "공지 채널", true]] },
+      { name: "공지", perm: ALL, desc: "창에 제목과 내용을 입력하면 공지 채널에 공지 카드로 올립니다.", opts: [] },
+      { name: "멤버목록", perm: MANAGE,
+        desc: "'멤버목록' 채널(없으면 새로 만듦)에 서버 멤버 목록을 올리고 CSV 다운로드 버튼을 붙입니다.", opts: [] },
+      { name: "채팅삭제", perm: MESSAGES,
+        desc: "채널의 최근 메시지를 한 번에 지웁니다. 14일이 지난 메시지는 지울 수 없습니다.",
+        opts: [["count", "지울 개수 1~100", true], ["channel", "대상 채널 (비우면 현재 채널)"], ["pinned", "고정 메시지도 지울지 (기본 아니오)"]] },
+      { name: "명령설정", perm: MANAGE,
+        desc: "명령마다 사용할 수 있는 역할을 정합니다. 역할을 비우면 모두가 쓸 수 있고, 서버 관리자는 항상 쓸 수 있습니다.", opts: [] },
+    ],
+  },
+  {
+    id: "activity", eyebrow: "Activity", title: "활동·출석",
+    desc: "음성 채널 입장·머문 시간과 채팅을 날짜별(한국 시간)로 집계합니다.",
+    commands: [
+      { name: "출석조회", perm: MANAGE, desc: "멤버의 출석 일수, 음성 시간, 메시지 수와 최근 7일 기록을 봅니다.", opts: [["member", "조회할 멤버 (비우면 본인)"]] },
+      { name: "활동통계", perm: MANAGE, desc: "서버 전체 멤버의 활동 통계를 CSV 파일로 받습니다.", opts: [] },
+    ],
+  },
+  {
+    id: "news", eyebrow: "Game news", title: "게임 소식",
+    desc: "공식 TFT 패치와 Steam 할인 정보를 알려 줍니다.",
+    commands: [
+      { name: "tft알림설정", perm: MANAGE, desc: "새 TFT 패치와 추가 패치(핫픽스) 요약을 자동으로 올릴 채널을 정합니다.", opts: [["channel", "알림 채널", true]] },
+      { name: "tft패치", perm: ALL, desc: "최신 공식 TFT 패치를 상향·하향·조정으로 나눠 요약합니다.", opts: [] },
+      { name: "tft소식", perm: ALL, desc: "TFT 공식 새 소식 최근 글을 봅니다.", opts: [] },
+      { name: "스팀알림설정", perm: MANAGE, desc: "Steam 할인 게임 알림 채널과 최소 할인율을 정합니다. 대형 시즌 세일 중에는 개별 알림을 쉽니다.",
+        opts: [["channel", "알림 채널", true], ["min_discount", "최소 할인율 1~95% (기본 50)"]] },
+      { name: "스팀할인", perm: ALL, desc: "지금 할인 중인 Steam 게임 목록을 페이지로 봅니다.",
+        opts: [["min_discount", "최소 할인율 1~95% (기본 50)"], ["count", "표시할 게임 수 1~100 (기본 100)"]] },
+    ],
+  },
+];
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function renderCard(cmd) {
+  const opts = cmd.opts.length
+    ? `<ul class="opts">${cmd.opts.map(([n, d, req]) =>
+        `<li><span>${escapeHtml(n)}${req ? '<span class="req">필수</span>' : ""}</span><span>${escapeHtml(d)}</span></li>`).join("")}</ul>`
+    : "";
+  const tips = (cmd.tips || []).map(t => `<p class="tip">${escapeHtml(t)}</p>`).join("");
+  const search = [cmd.name, cmd.desc, ...(cmd.tips || []), ...cmd.opts.flat()].join(" ").toLowerCase();
+  return `<article class="card${cmd.key ? " key" : ""}" data-search="${escapeHtml(search)}">
+    <div class="card-head"><span class="cmd">/${escapeHtml(cmd.name)}</span><span class="badge ${cmd.perm.cls}">${cmd.perm.label}</span></div>
+    <p>${escapeHtml(cmd.desc)}</p>${opts}${tips}</article>`;
+}
+
+document.getElementById("groups").innerHTML = GROUPS.map(g => `
+  <section id="${g.id}" data-group>
+    <header><div class="eyebrow">${g.eyebrow}</div><h2>${g.title}</h2><p>${g.desc}</p></header>
+    <div class="cards">${g.commands.map(renderCard).join("")}</div>
+  </section>`).join("");
+
+const input = document.getElementById("q");
+input.addEventListener("input", () => {
+  const q = input.value.trim().toLowerCase().replace(/^\//, "");
+  let shown = 0;
+  document.querySelectorAll("[data-group]").forEach(section => {
+    let visible = 0;
+    section.querySelectorAll(".card").forEach(card => {
+      const match = !q || card.dataset.search.includes(q);
+      card.hidden = !match;
+      if (match) visible++;
+    });
+    section.hidden = visible === 0;
+    shown += visible;
+  });
+  document.getElementById("no-result").hidden = shown > 0;
+});
+</script>
+</body>
+</html>

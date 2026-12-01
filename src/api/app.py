@@ -4,9 +4,12 @@ import os
 
 from discord.ext import commands
 from fastapi import FastAPI
+from fastapi.responses import FileResponse, RedirectResponse
 
 from api.routes import attendance
 from api.schemas import HealthResponse
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
 def create_app(bot: commands.Bot) -> FastAPI:
@@ -24,6 +27,27 @@ def create_app(bot: commands.Bot) -> FastAPI:
             status="ok",
             guild_id=os.getenv("GUILD_ID") or None,
             bot_ready=bot.is_ready(),
+        )
+
+    # 명령어 사용법 페이지 (인증 없음, 공개)
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse(url="/guide")
+
+    @app.get("/guide", include_in_schema=False)
+    async def guide() -> FileResponse:
+        return FileResponse(
+            os.path.join(STATIC_DIR, "guide.html"),
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @app.get("/guide/bot.png", include_in_schema=False)
+    async def guide_logo() -> FileResponse:
+        return FileResponse(
+            os.path.join(STATIC_DIR, "bot.png"),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
         )
 
     return app
