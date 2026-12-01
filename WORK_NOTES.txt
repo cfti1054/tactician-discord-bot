@@ -317,7 +317,7 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
 화면 흐름 (2026-12-01 메시지 하나 방식 — 선택마다 새 메시지·알림이 쌓이던 문제 해결, 인원 제한 없음):
   /팀정하기 → defer → 팀 정하기 메시지 1개(TeamFormationView, 주최자·관리자 전용)
     팀 구성 Select(자동 2팀/프리셋/직접 입력→입력 창) · 나누는 방식 Select
-    🏆 내전 / 🎉 친선전 토글 버튼(SetupState.ranked) → match["ranked"]
+    🏆 내전 / 🎉 친선전 선택 버튼(헤더 바로 아래, SetupState.ranked) → match["ranked"]
       친선전: 승리 팀만 기록(elo_changes 비움), 포인트·승패·랭킹 채널·/내전기록취소 대상 제외
       예전 경기(ranked 키 없음)는 내전으로 취급 (store.is_ranked)
     멤버 선택: 서버 전체 멤버(봇 제외) 이름순 25명/페이지 다중 Select, ◀ ▶ · 🔍 검색 · 🎙️ 음성 채널 인원
