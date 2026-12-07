@@ -7,6 +7,10 @@ from fastapi import HTTPException, Request
 from activity_tracker import ActivityStore, ActivityTracker
 
 
+def get_bot(request: Request):
+    return getattr(request.app.state, "bot", None)
+
+
 def get_store(request: Request) -> ActivityStore:
     bot = getattr(request.app.state, "bot", None)
     if bot is None:

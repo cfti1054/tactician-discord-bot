@@ -22,6 +22,8 @@ class DailyActivity(BaseModel):
     voice_seconds: int
     voice_messages: int
     messages: int
+    user_voice_mute: int = 0
+    oper_voice_mute: int = 0
     attended: bool
     qualified: bool
 
@@ -35,6 +37,22 @@ class MemberPeriodSummary(BaseModel):
     voice_seconds: int
     voice_messages: int
     messages: int
+    user_voice_mute: int = Field(0, description="음성 채널에서 본인이 마이크를 끈 초 (self_mute)")
+    oper_voice_mute: int = Field(0, description="음성 채널에서 운영진에게 서버 음소거된 초 (mute)")
+    in_guild: Optional[bool] = Field(
+        None,
+        description=(
+            "지금 서버에 있으면 true, 나갔으면 false, 한 번도 확인된 적 없으면 null. "
+            "봇의 최신 멤버 정보를 우선 쓰고, 봇이 서버 정보를 아직 못 불러왔으면 activity.json의 _in_guild 저장값."
+        ),
+    )
+    role_ids: List[str] = Field(
+        default_factory=list,
+        description=(
+            "가진 역할 ID 목록 (@everyone 제외, JS 정수 범위를 넘어 문자열). 서버에 없으면 빈 배열. "
+            "activity.json에는 _role_ids로 저장."
+        ),
+    )
 
 
 class MemberPeriodDetail(MemberPeriodSummary):
