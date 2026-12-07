@@ -1,5 +1,10 @@
-"""실시간 활동 현황판 — 고정 채널 메시지 1개를 두 칸(오늘의 활동 / 오늘 활동 순위)으로 보여 준다.
+"""실시간 활동 현황판 — 고정 채널 메시지 1개를 세 칸으로 보여 준다.
 
+  📊 오늘의 활동      — 지금 음성 채널 인원·음소거 상태, 오늘 합계
+  🏆 오늘 활동 순위   — 오늘(KST) 음성 시간 → 채팅 수, 10명씩 ◀ ▶
+  📈 전체 통계 순위   — 서버에 있는 멤버의 누적 5개 항목, 10명씩 ◀ ▶
+
+버튼은 모두 현황판 메시지 자체를 수정한다(새 메시지·알림 없음).
 화면 계산은 순수 함수로 두고(테스트 용이), 메시지 게시·수정은 ActivityTracker Cog가 맡는다.
 """
 
@@ -8,22 +13,30 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional, Sequence
 
 import discord
 
 BOARD_KEY = "_live_board"
 BOARD_DEBOUNCE_SECONDS = 5.0  # 이 시간 안에 몰린 변동은 한 번만 수정
-BOARD_REFRESH_COOLDOWN = 10.0  # 새로고침 버튼 서버 전체 재사용 대기
+BOARD_REFRESH_COOLDOWN = 10.0  # 새로고침 버튼 서버 전체 재사용 대기 (대기 중에는 조용히 무시)
 BOARD_IDLE_REFRESH_SECONDS = 300.0  # 음성에 사람이 있으면 변동이 없어도 이 간격으로 시간 갱신
-BOARD_MAX_VOICE_ROWS = 25
-BOARD_MAX_RANK_ROWS = 20  # 순위 한 페이지 인원 (현황판은 항상 1페이지)
-PAGER_TIMEOUT = 600.0  # 나만 보기 순위 창 버튼 유지 시간
-TOP_TEXT_LIMIT = 1700
-BOTTOM_TEXT_LIMIT = 1900  # 메시지 전체 텍스트 4000자 제한 안에서 두 칸을 나눠 쓴다
+BOARD_PAGE_RESET_SECONDS = 180.0  # 넘긴 페이지는 이 시간 동안 아무도 안 넘기면 첫 페이지로
+BOARD_MAX_VOICE_ROWS = 15
+PAGE_SIZE = 10  # 순위 박스 한 페이지 인원
+
+# 메시지 전체 텍스트 4000자 제한을 세 칸과 하단 문구가 나눠 쓴다
+TODAY_TEXT_LIMIT = 1350
+TODAY_RANK_TEXT_LIMIT = 1000
+TOTAL_RANK_TEXT_LIMIT = 1450
+
+SECTION_TODAY = "today"
+SECTION_TOTAL = "total"
+SECTIONS = (SECTION_TODAY, SECTION_TOTAL)
 
 TODAY_COLOR = discord.Colour.green()
 RANK_COLOR = discord.Colour.gold()
+TOTAL_COLOR = discord.Colour.blurple()
 MEDALS = ("🥇", "🥈", "🥉")
 WEEKDAYS = ("월", "화", "수", "목", "금", "토", "일")
 NO_MENTIONS = discord.AllowedMentions.none()
@@ -40,6 +53,8 @@ class VoiceRow:
 
 @dataclass
 class RankRow:
+    """오늘 활동 순위 한 줄."""
+
     user_id: str
     name: str
     voice_seconds: int
@@ -47,11 +62,25 @@ class RankRow:
     voice_messages: int
 
 
+@dataclass
+class TotalRow:
+    """전체(누적) 통계 순위 한 줄."""
+
+    user_id: str
+    name: str
+    voice_joins: int
+    voice_seconds: int
+    voice_messages: int
+    messages: int
+    mute_seconds: int
+
+
+# ---------------------------------------------------------------------------- 공용
 def format_duration(total_seconds: int) -> str:
     hours, remainder = divmod(max(0, int(total_seconds)), 3600)
     minutes = remainder // 60
     if hours:
-        return f"{hours}시간 {minutes}분"
+        return f"{hours:,}시간 {minutes}분"
     if minutes:
         return f"{minutes}분"
     return "1분 미만" if total_seconds > 0 else "0분"
@@ -65,6 +94,29 @@ def date_label(moment: datetime) -> str:
     return f"{moment.month}월 {moment.day}일 ({WEEKDAYS[moment.weekday()]}), KST"
 
 
+def page_count(total_rows: int) -> int:
+    return max(1, math.ceil(total_rows / PAGE_SIZE))
+
+
+def clamp_page(page: int, total_rows: int) -> int:
+    return max(0, min(page, page_count(total_rows) - 1))
+
+
+def _escape(name: str) -> str:
+    return discord.utils.escape_markdown(name)
+
+
+def _badge(index: int) -> str:
+    return MEDALS[index] if index < len(MEDALS) else f"`{index + 1:>2}`"
+
+
+def _day_entries(user_data: dict) -> Iterable[dict]:
+    for key, value in user_data.items():
+        if not key.startswith("_") and isinstance(value, dict):
+            yield value
+
+
+# ---------------------------------------------------------------------------- 순위 계산
 def build_rank_rows(
     guild_users: Dict[str, dict],
     date_key: str,
@@ -89,10 +141,59 @@ def build_rank_rows(
     return rows
 
 
-def _escape(name: str) -> str:
-    return discord.utils.escape_markdown(name)
+def build_total_rows(
+    guild_users: Dict[str, dict],
+    in_guild: Callable[[str], bool],
+    live_voice_seconds: Dict[str, int],
+    live_mute_seconds: Dict[str, int],
+    name_of: Callable[[str], str],
+) -> List[TotalRow]:
+    """서버에 지금 있는 멤버의 누적 통계. 음성 시간 → 채팅 수 → 입장 횟수 순.
+
+    live_*: 아직 끝나지 않은 음성·음소거 구간의 초 (저장값에 더함).
+    """
+    user_ids = set(guild_users) | set(live_voice_seconds) | set(live_mute_seconds)
+    rows: List[TotalRow] = []
+    for user_id in user_ids:
+        if not in_guild(user_id):
+            continue
+        totals = {"voice_joins": 0, "voice_seconds": 0, "voice_messages": 0, "messages": 0, "user_voice_mute": 0}
+        for day in _day_entries(guild_users.get(user_id) or {}):
+            for field in totals:
+                totals[field] += int(day.get(field, 0))
+        totals["voice_seconds"] += int(live_voice_seconds.get(user_id, 0))
+        totals["user_voice_mute"] += int(live_mute_seconds.get(user_id, 0))
+        if not any(totals.values()):
+            continue
+        rows.append(
+            TotalRow(
+                user_id=user_id,
+                name=name_of(user_id),
+                voice_joins=totals["voice_joins"],
+                voice_seconds=totals["voice_seconds"],
+                voice_messages=totals["voice_messages"],
+                messages=totals["messages"],
+                mute_seconds=totals["user_voice_mute"],
+            )
+        )
+    rows.sort(
+        key=lambda r: (-r.voice_seconds, -(r.voice_messages + r.messages), -r.voice_joins, r.name.lower())
+    )
+    return rows
 
 
+def total_joins_today(guild_users: Dict[str, dict], date_key: str) -> int:
+    return sum(int(((data or {}).get(date_key) or {}).get("voice_joins", 0)) for data in guild_users.values())
+
+
+def iter_voice_members(guild: discord.Guild) -> Iterable[tuple]:
+    for channel in list(guild.voice_channels) + list(guild.stage_channels):
+        for member in channel.members:
+            if not member.bot:
+                yield channel, member
+
+
+# ---------------------------------------------------------------------------- 칸별 텍스트
 def build_today_text(
     now: datetime,
     voice_rows: List[VoiceRow],
@@ -119,38 +220,77 @@ def build_today_text(
     total_voice_messages = sum(r.voice_messages for r in rank_rows)
     lines.append(
         f"\n오늘 합계: 활동 {len(rank_rows)}명 · 음성 {format_duration(total_voice)} · "
-        f"입장 {total_joins}회 · 메시지 {total_messages}개 · 음성채팅 {total_voice_messages}개"
+        f"입장 {total_joins:,}회 · 메시지 {total_messages:,}개 · 음성채팅 {total_voice_messages:,}개"
     )
-    return clip("\n".join(lines), TOP_TEXT_LIMIT)
+    return clip("\n".join(lines), TODAY_TEXT_LIMIT)
 
 
-def page_count(total_rows: int) -> int:
-    return max(1, math.ceil(total_rows / BOARD_MAX_RANK_ROWS))
-
-
-def clamp_page(page: int, total_rows: int) -> int:
-    return max(0, min(page, page_count(total_rows) - 1))
+def _page_text(
+    header: Sequence[str],
+    rows: Sequence,
+    page: int,
+    line_of: Callable[[int, object], str],
+    empty_text: str,
+    limit: int,
+) -> str:
+    page = clamp_page(page, len(rows))
+    pages = page_count(len(rows))
+    start = page * PAGE_SIZE
+    lines = list(header)
+    if not rows:
+        lines.append(empty_text)
+    for index, row in enumerate(rows[start : start + PAGE_SIZE], start=start):
+        lines.append(line_of(index, row))
+    if pages > 1:
+        lines.append(f"-# {page + 1} / {pages} 페이지 · 전체 {len(rows)}명")
+    return clip("\n".join(lines), limit)
 
 
 def build_rank_text(rank_rows: List[RankRow], page: int = 0) -> str:
-    """page(0부터)에 해당하는 20명. 순위 번호는 페이지를 넘어도 이어진다."""
-    page = clamp_page(page, len(rank_rows))
-    pages = page_count(len(rank_rows))
-    start = page * BOARD_MAX_RANK_ROWS
-    lines = ["## 🏆 오늘 활동 순위", "-# 음성 시간 → 채팅 수 순"]
-    if not rank_rows:
-        lines.append("아직 오늘 활동한 멤버가 없습니다.")
-    for index, row in enumerate(rank_rows[start : start + BOARD_MAX_RANK_ROWS], start=start):
-        badge = MEDALS[index] if index < len(MEDALS) else f"`{index + 1:>2}`"
+    """오늘 활동 순위 page(0부터). 순위 번호는 페이지를 넘어도 이어진다."""
+
+    def line_of(index: int, row: RankRow) -> str:
         stats = [f"음성 {format_duration(row.voice_seconds)}"]
         if row.messages:
-            stats.append(f"메시지 {row.messages}")
+            stats.append(f"메시지 {row.messages:,}")
         if row.voice_messages:
-            stats.append(f"음성채팅 {row.voice_messages}")
-        lines.append(f"{badge} **{_escape(row.name)}** — {' · '.join(stats)}")
-    if pages > 1:
-        lines.append(f"-# {page + 1} / {pages} 페이지 · 전체 {len(rank_rows)}명")
-    return clip("\n".join(lines), BOTTOM_TEXT_LIMIT)
+            stats.append(f"음성채팅 {row.voice_messages:,}")
+        return f"{_badge(index)} **{_escape(row.name)}** — {' · '.join(stats)}"
+
+    return _page_text(
+        ["## 🏆 오늘 활동 순위", "-# 음성 시간 → 채팅 수 순"],
+        rank_rows,
+        page,
+        line_of,
+        "아직 오늘 활동한 멤버가 없습니다.",
+        TODAY_RANK_TEXT_LIMIT,
+    )
+
+
+def build_total_text(total_rows: List[TotalRow], page: int = 0) -> str:
+    """전체 통계 순위 page(0부터). 다섯 항목을 0이어도 모두 보여 준다."""
+
+    def line_of(index: int, row: TotalRow) -> str:
+        return (
+            f"{_badge(index)} **{_escape(row.name)}**\n"
+            f"-# 입장 {row.voice_joins:,}회 · 음성 {format_duration(row.voice_seconds)} · "
+            f"음성채팅 {row.voice_messages:,}개 · 메시지 {row.messages:,}개 · "
+            f"음소거 {format_duration(row.mute_seconds)}"
+        )
+
+    return _page_text(
+        ["## 📈 전체 통계 순위", "-# 지금 서버에 있는 멤버 · 처음 기록부터 누적 · 음성 시간 순"],
+        total_rows,
+        page,
+        line_of,
+        "아직 기록된 활동이 없습니다.",
+        TOTAL_RANK_TEXT_LIMIT,
+    )
+
+
+# ---------------------------------------------------------------------------- 버튼
+def _get_cog(interaction: discord.Interaction):
+    return interaction.client.get_cog("ActivityTracker")
 
 
 class BoardRefreshButton(
@@ -174,81 +314,64 @@ class BoardRefreshButton(
         return cls()
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        cog = interaction.client.get_cog("ActivityTracker")
+        cog = _get_cog(interaction)
         if cog is None:
-            await interaction.response.send_message("❌ 활동 집계 모듈이 아직 준비되지 않았습니다.", ephemeral=True)
+            await interaction.response.defer()
             return
         await cog.handle_board_refresh(interaction)
 
 
-class BoardNextButton(
+class BoardPageButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"activity:board:next",
+    template=r"activity:board:(?P<section>today|total):(?P<direction>prev|next)",
 ):
-    """현황판의 ▶ — 누른 사람에게만 21위부터 보이는 순위 창을 연다 (현황판은 그대로)."""
+    """순위 박스의 ◀ ▶ — 현황판 메시지 자체의 페이지를 넘긴다 (모두에게 같은 페이지)."""
 
-    def __init__(self, disabled: bool = False) -> None:
+    def __init__(self, section: str, direction: str, disabled: bool = False) -> None:
         super().__init__(
             discord.ui.Button(
-                emoji="▶️",
+                emoji="◀️" if direction == "prev" else "▶️",
                 style=discord.ButtonStyle.secondary,
-                custom_id="activity:board:next",
+                custom_id=f"activity:board:{section}:{direction}",
                 disabled=disabled,
             )
         )
+        self.section = section
+        self.direction = direction
 
     @classmethod
     async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
-        return cls()
+        return cls(match["section"], match["direction"])
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        cog = interaction.client.get_cog("ActivityTracker")
+        cog = _get_cog(interaction)
         if cog is None:
-            await interaction.response.send_message("❌ 활동 집계 모듈이 아직 준비되지 않았습니다.", ephemeral=True)
+            await interaction.response.defer()
             return
-        await cog.handle_rank_pager(interaction)
+        await cog.handle_board_page(interaction, self.section, -1 if self.direction == "prev" else 1)
 
 
-class RankPagerView(discord.ui.LayoutView):
-    """나만 보기 순위 창. 넘길 때마다 최신 순위를 다시 계산한다."""
-
-    def __init__(self, rows_provider: Callable[[], List[RankRow]], page: int) -> None:
-        super().__init__(timeout=PAGER_TIMEOUT)
-        self.rows_provider = rows_provider
-        rows = rows_provider()
-        self.page = clamp_page(page, len(rows))
-        pages = page_count(len(rows))
-
-        prev_button = discord.ui.Button(emoji="◀️", style=discord.ButtonStyle.secondary, disabled=self.page == 0)
-        next_button = discord.ui.Button(
-            emoji="▶️", style=discord.ButtonStyle.secondary, disabled=self.page >= pages - 1
-        )
-        prev_button.callback = self._go(-1)
-        next_button.callback = self._go(1)
-
-        self.add_item(
-            discord.ui.Container(
-                discord.ui.TextDisplay(content=build_rank_text(rows, self.page)),
-                accent_colour=RANK_COLOR,
-            )
-        )
-        self.add_item(discord.ui.ActionRow(prev_button, next_button))
-        self.add_item(discord.ui.TextDisplay(content="-# 나에게만 보이는 순위입니다. 넘길 때마다 최신 순위로 바뀝니다."))
-
-    def _go(self, step: int):
-        async def callback(interaction: discord.Interaction) -> None:
-            view = RankPagerView(self.rows_provider, self.page + step)
-            await interaction.response.edit_message(view=view, allowed_mentions=NO_MENTIONS)
-
-        return callback
+def _page_row(section: str, page: int, total_rows: int) -> discord.ui.ActionRow:
+    page = clamp_page(page, total_rows)
+    return discord.ui.ActionRow(
+        BoardPageButton(section, "prev", disabled=page <= 0),
+        BoardPageButton(section, "next", disabled=page >= page_count(total_rows) - 1),
+    )
 
 
+# ---------------------------------------------------------------------------- 화면
 def build_board_view(
     now: datetime,
     voice_rows: List[VoiceRow],
     rank_rows: List[RankRow],
+    total_rows: List[TotalRow],
     total_joins: int,
+    pages: Optional[Dict[str, int]] = None,
 ) -> discord.ui.LayoutView:
+    pages = pages or {}
+    today_page = clamp_page(pages.get(SECTION_TODAY, 0), len(rank_rows))
+    total_page = clamp_page(pages.get(SECTION_TOTAL, 0), len(total_rows))
+
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(
         discord.ui.Container(
@@ -258,34 +381,25 @@ def build_board_view(
     )
     view.add_item(
         discord.ui.Container(
-            discord.ui.TextDisplay(content=build_rank_text(rank_rows)),
+            discord.ui.TextDisplay(content=build_rank_text(rank_rows, today_page)),
+            _page_row(SECTION_TODAY, today_page, len(rank_rows)),
             accent_colour=RANK_COLOR,
         )
     )
-    has_more = page_count(len(rank_rows)) > 1
     view.add_item(
-        discord.ui.ActionRow(
-            # 현황판은 항상 1페이지라 ◀는 잠가 둔다 (화살표 위치를 나만 보기 창과 맞춤)
-            discord.ui.Button(
-                emoji="◀️", style=discord.ButtonStyle.secondary, custom_id="activity:board:prev", disabled=True
-            ),
-            BoardNextButton(disabled=not has_more),
-            BoardRefreshButton(),
+        discord.ui.Container(
+            discord.ui.TextDisplay(content=build_total_text(total_rows, total_page)),
+            _page_row(SECTION_TOTAL, total_page, len(total_rows)),
+            accent_colour=TOTAL_COLOR,
         )
     )
-    footer = f"-# 마지막 갱신 {discord.utils.format_dt(now, 'T')} · 활동이 생기면 자동으로 바뀌고, 🔄로 바로 최신화할 수 있습니다."
-    if has_more:
-        footer += f" ▶를 누르면 {BOARD_MAX_RANK_ROWS + 1}위부터 나에게만 보입니다."
-    view.add_item(discord.ui.TextDisplay(content=footer))
+    view.add_item(discord.ui.ActionRow(BoardRefreshButton()))
+    view.add_item(
+        discord.ui.TextDisplay(
+            content=(
+                f"-# 마지막 갱신 {discord.utils.format_dt(now, 'T')} · 활동이 생기면 자동으로 바뀝니다. "
+                f"넘긴 페이지는 {int(BOARD_PAGE_RESET_SECONDS // 60)}분 뒤 첫 페이지로 돌아갑니다."
+            )
+        )
+    )
     return view
-
-
-def total_joins_today(guild_users: Dict[str, dict], date_key: str) -> int:
-    return sum(int(((data or {}).get(date_key) or {}).get("voice_joins", 0)) for data in guild_users.values())
-
-
-def iter_voice_members(guild: discord.Guild) -> Iterable[tuple]:
-    for channel in list(guild.voice_channels) + list(guild.stage_channels):
-        for member in channel.members:
-            if not member.bot:
-                yield channel, member

@@ -378,19 +378,22 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
 활동 현황판 (activity_board.py + ActivityTracker, 2026-12-07):
   /활동현황채널 → 메시지 1개 게시·고정, activity.json[guild]["_live_board"]에 channel_id/message_id 저장
   화면: Components V2 LayoutView
-    Container(초록) 📊 오늘의 활동 — 지금 음성 채널 인원(채널·🔇/🔈·<t:R> 입장), 오늘 합계
-    Container(금색) 🏆 오늘 활동 순위 — 음성 시간 → 채팅 수, 상위 20명
+    Container(초록) 📊 오늘의 활동 — 지금 음성 채널 인원 15명까지(채널·🔇/🔈·<t:R> 입장), 오늘 합계
+    Container(금색) 🏆 오늘 활동 순위 — 음성 시간 → 채팅 수, 10명/페이지 + ◀ ▶
       음성 시간 = 저장된 오늘 voice_seconds + 진행 중인 세션의 오늘 0시 이후 초
-    ActionRow ◀(항상 잠김) · ▶ · 🔄 새로고침
-      ▶ DynamicItem "activity:board:next" — 21명 이상일 때만 활성. 누른 사람에게만 ephemeral
-        RankPagerView(2페이지부터, 20명/페이지, 순위 번호 이어짐, ◀ ▶, 10분 timeout)를 연다.
-        넘길 때마다 rank_rows()를 다시 계산. 현황판은 공용이라 모두에게 1페이지 고정
-      🔄 DynamicItem "activity:board:refresh" (둘 다 재시작 후에도 동작)
-    footer 마지막 갱신 시각
+    Container(블러플) 📈 전체 통계 순위 — 10명/페이지 + ◀ ▶
+      대상: guild.get_member()가 있는 멤버(지금 서버에 있음)만, 모든 날짜 누적
+      항목: voice_joins · voice_seconds · voice_messages · messages · user_voice_mute(음소거)
+      진행 중인 음성 세션 전체 초·본인 음소거 구간 초를 더함. 음성 시간 → 채팅 수 → 입장 순
+    ActionRow 🔄 새로고침, footer 마지막 갱신 시각
+  버튼 (모두 DynamicItem, 재시작 후에도 동작, 새 메시지 없이 interaction.response.edit_message만 사용):
+    ◀ ▶ "activity:board:{today|total}:{prev|next}" — 현황판 자체 페이지를 넘김(모두 공통).
+        페이지 상태는 메모리(_board_pages), 3분간 안 넘기면 첫 페이지(_current_pages, ticker가 다시 그림)
+        범위를 넘는 ▶는 마지막 페이지에 고정, 끝 페이지에서 해당 화살표 잠금
+    🔄 "activity:board:refresh" — 서버 전체 10초 재사용 대기, 대기 중·현황판 꺼짐이면 defer()만 (안내 없음)
   갱신: 음성 상태 변경·채팅마다 schedule → 5초 묶음 후 같은 메시지 edit (NotFound면 새로 게시)
-        board_ticker(60초): 자정 넘김 시 즉시, 음성에 사람이 있으면 마지막 갱신 5분 후
-        새로고침 버튼: 누구나, 서버 전체 10초 재사용 대기(자동 갱신도 대기 시간에 포함)
-  텍스트 제한: 위 칸 1700자·아래 칸 1900자에서 자름 (메시지 전체 4000자)
+        board_ticker(60초): 자정 넘김 시 즉시, 페이지 초기화 시각 도달 시, 음성에 사람이 있으면 마지막 갱신 5분 후
+  텍스트 제한: 칸별 1350·1000·1450자에서 자름 (메시지 전체 4000자)
 
 
 ■ 10. TFT 패치·소식 (tft)
