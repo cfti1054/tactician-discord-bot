@@ -4,14 +4,32 @@ import asyncio
 import io
 import json
 import os
+import time
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from dotenv import load_dotenv
+
+from activity_board import (
+    BOARD_DEBOUNCE_SECONDS,
+    BOARD_IDLE_REFRESH_SECONDS,
+    BOARD_KEY,
+    BOARD_REFRESH_COOLDOWN,
+    NO_MENTIONS,
+    BoardNextButton,
+    BoardRefreshButton,
+    RankPagerView,
+    RankRow,
+    VoiceRow,
+    build_board_view,
+    build_rank_rows,
+    iter_voice_members,
+    total_joins_today,
+)
 
 KST = ZoneInfo("Asia/Seoul")
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -211,6 +229,29 @@ class ActivityStore:
     def has_guild(self, guild_id: int) -> bool:
         return str(guild_id) in self.data
 
+    def get_board(self, guild_id: int) -> Optional[dict]:
+        board = self.data.get(str(guild_id), {}).get(BOARD_KEY)
+        return board if isinstance(board, dict) and board.get("channel_id") else None
+
+    def board_guild_ids(self) -> list:
+        return [int(key) for key in self.data if is_user_id_key(key) and self.get_board(int(key))]
+
+    async def set_board(
+        self,
+        guild_id: int,
+        channel_id: Optional[int],
+        message_id: Optional[int] = None,
+    ) -> None:
+        guild_data = self.data.setdefault(str(guild_id), {})
+        if channel_id is None:
+            guild_data.pop(BOARD_KEY, None)
+        else:
+            guild_data[BOARD_KEY] = {
+                "channel_id": str(channel_id),
+                "message_id": str(message_id) if message_id else None,
+            }
+        await self.save()
+
     def has_user(self, guild_id: int, user_id: int) -> bool:
         guild_data = self.data.get(str(guild_id), {})
         return str(user_id) in filter_guild_users(guild_data)
@@ -315,10 +356,24 @@ class ActivityTracker(commands.Cog):
         self.voice_sessions: dict[tuple[int, int], datetime] = {}
         # (guild_id, user_id, field) → 음소거 시작 시각
         self.mute_sessions: dict[tuple[int, int, str], datetime] = {}
+        # 활동 현황판 (guild_id 기준)
+        self._board_tasks: Dict[int, asyncio.Task] = {}
+        self._board_dirty: Dict[int, bool] = {}
+        self._board_locks: Dict[int, asyncio.Lock] = {}
+        self._board_last_edit: Dict[int, float] = {}  # time.monotonic()
+        self._board_date: Dict[int, str] = {}  # 마지막으로 그린 날짜 (자정 넘김 감지)
 
     async def cog_load(self) -> None:
         self.store.load()
+        self.bot.add_dynamic_items(BoardRefreshButton, BoardNextButton)
+        self.board_ticker.start()
         print(f"활동 집계 모듈 로드 완료 (저장 경로: {self.store.filepath})")
+
+    async def cog_unload(self) -> None:
+        self.board_ticker.cancel()
+        self.bot.remove_dynamic_items(BoardRefreshButton, BoardNextButton)
+        for task in self._board_tasks.values():
+            task.cancel()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -338,6 +393,10 @@ class ActivityTracker(commands.Cog):
         if synced:
             print(f"음성 세션 동기화 완료 : {synced}명")
         await self._backfill_names()
+        for guild_id in self.store.board_guild_ids():
+            guild = self.bot.get_guild(guild_id)
+            if guild is not None and self._should_track(guild_id):
+                self.schedule_board_update(guild)
 
     async def _backfill_names(self) -> None:
         updated = False
@@ -417,6 +476,7 @@ class ActivityTracker(commands.Cog):
 
         # 음소거 토글·입장·퇴장 모두 여기서 처리 (채널 이동은 음소거 구간을 끊지 않음)
         await self._sync_mute(member, after)
+        self.schedule_board_update(member.guild)
 
     async def _sync_mute(
         self,
@@ -448,22 +508,215 @@ class ActivityTracker(commands.Cog):
         if not self._should_track(message.guild.id):
             return
 
-        if isinstance(message.channel, (discord.VoiceChannel, discord.StageChannel)):
-            await self.store.record(
-                message.guild.id,
-                message.guild.name,
-                message.author.id,
-                message.author.display_name,
-                "voice_messages",
-            )
-            return
-
+        in_voice_chat = isinstance(message.channel, (discord.VoiceChannel, discord.StageChannel))
         await self.store.record(
             message.guild.id,
             message.guild.name,
             message.author.id,
             message.author.display_name,
-            "messages",
+            "voice_messages" if in_voice_chat else "messages",
+        )
+        self.schedule_board_update(message.guild)
+
+    # ---------------------------------------------------------------- 활동 현황판
+    def _live_voice_seconds(self, guild_id: int, now: datetime) -> Dict[str, int]:
+        """아직 음성에 있는 멤버의 오늘(KST 0시 이후) 진행 중인 초."""
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        live: Dict[str, int] = {}
+        for (session_guild, user_id), joined_at in self.voice_sessions.items():
+            if session_guild != guild_id:
+                continue
+            seconds = int((now - max(joined_at, midnight)).total_seconds())
+            if seconds > 0:
+                live[str(user_id)] = seconds
+        return live
+
+    def rank_rows(self, guild: discord.Guild, now: Optional[datetime] = None) -> list[RankRow]:
+        now = now or datetime.now(KST)
+
+        def name_of(user_id: str) -> str:
+            member = guild.get_member(int(user_id))
+            if member is not None:
+                return member.display_name
+            return self.store.get_user_name(guild.id, int(user_id)) or user_id
+
+        return build_rank_rows(
+            self.store.get_guild_stats(guild.id),
+            today_key(now),
+            self._live_voice_seconds(guild.id, now),
+            name_of,
+        )
+
+    def build_board_view(self, guild: discord.Guild) -> discord.ui.LayoutView:
+        now = datetime.now(KST)
+        date_key = today_key(now)
+        guild_users = self.store.get_guild_stats(guild.id)
+
+        voice_rows = [
+            VoiceRow(
+                name=member.display_name,
+                channel_name=channel.name,
+                joined_at=self.voice_sessions.get((guild.id, member.id)),
+                self_mute=bool(member.voice and member.voice.self_mute),
+                server_mute=bool(member.voice and member.voice.mute),
+            )
+            for channel, member in iter_voice_members(guild)
+        ]
+        voice_rows.sort(key=lambda row: (row.channel_name.lower(), row.name.lower()))
+        self._board_date[guild.id] = date_key
+        return build_board_view(
+            now, voice_rows, self.rank_rows(guild, now), total_joins_today(guild_users, date_key)
+        )
+
+    async def handle_rank_pager(self, interaction: discord.Interaction) -> None:
+        """현황판 ▶: 누른 사람에게만 2페이지(21위~)부터 보이는 순위 창을 연다."""
+        guild = interaction.guild
+        if guild is None or not self._should_track(guild.id):
+            await interaction.response.send_message("❌ 이 서버에서는 사용할 수 없습니다.", ephemeral=True)
+            return
+        view = RankPagerView(lambda: self.rank_rows(guild), page=1)
+        await interaction.response.send_message(view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
+
+    def schedule_board_update(self, guild: discord.Guild) -> None:
+        """짧은 시간에 몰린 변동은 모아서 한 번만 수정한다."""
+        if self.store.get_board(guild.id) is None:
+            return
+        self._board_dirty[guild.id] = True
+        task = self._board_tasks.get(guild.id)
+        if task is not None and not task.done():
+            return
+        self._board_tasks[guild.id] = asyncio.create_task(self._board_worker(guild))
+
+    async def _board_worker(self, guild: discord.Guild) -> None:
+        while self._board_dirty.get(guild.id):
+            self._board_dirty[guild.id] = False
+            await asyncio.sleep(BOARD_DEBOUNCE_SECONDS)
+            try:
+                await self.refresh_board(guild)
+            except Exception as exc:  # 현황판 실패가 활동 집계를 막지 않게 한다
+                print(f"활동 현황판 갱신 실패 (guild={guild.id}): {exc}")
+
+    async def refresh_board(self, guild: discord.Guild) -> Optional[discord.Message]:
+        lock = self._board_locks.setdefault(guild.id, asyncio.Lock())
+        async with lock:
+            board = self.store.get_board(guild.id)
+            if board is None:
+                return None
+            channel = guild.get_channel(int(board["channel_id"]))
+            if not isinstance(channel, discord.TextChannel):
+                print(f"활동 현황 채널을 찾을 수 없습니다 (guild={guild.id}, channel={board['channel_id']})")
+                return None
+            view = self.build_board_view(guild)
+            self._board_last_edit[guild.id] = time.monotonic()
+            message_id = board.get("message_id")
+            if message_id:
+                try:
+                    return await channel.get_partial_message(int(message_id)).edit(
+                        view=view, allowed_mentions=NO_MENTIONS
+                    )
+                except discord.NotFound:
+                    pass  # 지워졌으면 새로 올린다
+            message = await channel.send(view=view, allowed_mentions=NO_MENTIONS)
+            try:
+                await message.pin(reason="활동 현황 고정")
+            except discord.HTTPException:
+                pass
+            await self.store.set_board(guild.id, channel.id, message.id)
+            return message
+
+    async def handle_board_refresh(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None or not self._should_track(guild.id):
+            await interaction.response.send_message("❌ 이 서버에서는 사용할 수 없습니다.", ephemeral=True)
+            return
+        if self.store.get_board(guild.id) is None:
+            await interaction.response.send_message(
+                "ℹ️ 활동 현황판이 꺼져 있습니다. 관리자가 `/활동현황채널`로 다시 켤 수 있습니다.", ephemeral=True
+            )
+            return
+        waited = time.monotonic() - self._board_last_edit.get(guild.id, 0.0)
+        if waited < BOARD_REFRESH_COOLDOWN:
+            await interaction.response.send_message(
+                f"🔄 방금 갱신되었습니다. {int(BOARD_REFRESH_COOLDOWN - waited) + 1}초 뒤에 다시 눌러 주세요.",
+                ephemeral=True,
+            )
+            return
+        lock = self._board_locks.setdefault(guild.id, asyncio.Lock())
+        async with lock:
+            self._board_last_edit[guild.id] = time.monotonic()
+            await interaction.response.edit_message(
+                view=self.build_board_view(guild), allowed_mentions=NO_MENTIONS
+            )
+
+    @tasks.loop(seconds=60)
+    async def board_ticker(self) -> None:
+        """자정이 지나면 새 날짜로, 음성에 사람이 있으면 5분마다 진행 중인 시간을 반영한다."""
+        date_key = today_key()
+        for guild_id in self.store.board_guild_ids():
+            guild = self.bot.get_guild(guild_id)
+            if guild is None or not self._should_track(guild_id):
+                continue
+            idle = time.monotonic() - self._board_last_edit.get(guild_id, 0.0)
+            date_changed = self._board_date.get(guild_id) not in (None, date_key)
+            someone_in_voice = any(True for _ in iter_voice_members(guild))
+            if date_changed or (someone_in_voice and idle >= BOARD_IDLE_REFRESH_SECONDS):
+                self.schedule_board_update(guild)
+
+    @board_ticker.before_loop
+    async def _before_board_ticker(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @app_commands.command(name="활동현황채널", description="오늘의 활동과 활동 순위를 실시간으로 보여 줄 채널을 지정합니다.")
+    @app_commands.rename(channel="채널")
+    @app_commands.describe(channel="현황 채널 (비우면 자동 갱신을 끕니다)")
+    @app_commands.default_permissions(manage_guild=True)
+    async def board_channel(
+        self,
+        interaction: discord.Interaction,
+        channel: Optional[discord.TextChannel] = None,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None or not self._should_track(guild.id):
+            await interaction.response.send_message("❌ 이 서버에서는 사용할 수 없습니다.", ephemeral=True)
+            return
+        if channel is None:
+            await self.store.set_board(guild.id, None)
+            await interaction.response.send_message(
+                "✅ 활동 현황판 자동 갱신을 껐습니다. 기존 메시지는 그대로 남습니다.", ephemeral=True
+            )
+            return
+
+        me = guild.me
+        permissions = channel.permissions_for(me) if me else None
+        missing = []
+        if permissions is None or not permissions.view_channel:
+            missing.append("채널 보기")
+        if permissions is None or not permissions.send_messages:
+            missing.append("메시지 보내기")
+        if permissions is None or not permissions.read_message_history:
+            missing.append("메시지 기록 보기")
+        if missing:
+            await interaction.response.send_message(
+                f"❌ {channel.mention}에서 봇에게 **{', '.join(missing)}** 권한이 필요합니다.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        await self.store.set_board(guild.id, channel.id, None)
+        try:
+            message = await self.refresh_board(guild)
+        except discord.HTTPException as exc:
+            await interaction.followup.send(f"❌ 현황 메시지를 올리지 못했습니다.\n`{exc}`", ephemeral=True)
+            return
+        pin_note = ""
+        if message is not None and not message.pinned:
+            pin_note = "\n📌 고정 권한이 없어 메시지를 고정하지 못했습니다. 필요하면 직접 고정해 주세요."
+        await interaction.followup.send(
+            f"✅ {channel.mention}을 활동 현황 채널로 지정했습니다. 음성 입장·퇴장, 음소거, 채팅이 생기면 "
+            "현황 메시지가 자동으로 바뀌고, 🔄 새로고침 버튼으로 바로 최신화할 수 있습니다."
+            f"{pin_note}\n-# 멤버가 채팅하지 못하도록 채널 권한을 읽기 전용으로 두는 것을 추천합니다.",
+            ephemeral=True,
         )
 
     @app_commands.command(name="출석조회", description="멤버의 출석 일수와 활동 통계를 조회합니다.")

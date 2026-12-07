@@ -100,7 +100,8 @@ tactician-discord-bot/
 │   ├── main.py              # 봇 + FastAPI 동시 실행
 │   ├── bot.py               # Discord 봇: 공지·멤버목록·슬래시 동기화
 │   ├── command_toggles.py   # /명령설정 — 역할별 명령 사용 (Modal)
-│   ├── activity_tracker.py  # Cog: 활동 집계·출석조회·CSV 내보내기
+│   ├── activity_tracker.py  # Cog: 활동 집계·출석조회·CSV 내보내기·활동 현황판 갱신
+│   ├── activity_board.py    # 활동 현황판 화면(두 칸)·새로고침 버튼
 │   ├── team/                # 팀 정하기
 │   │   ├── __init__.py      # setup_team_formation
 │   │   ├── rating.py        # 실력값·ELO 순수 함수
@@ -237,17 +238,18 @@ tactician-discord-bot/
                  저장: config.json → command_roles
                    예: { "팀정하기": [123456789, 987654321] }
 
-  관리 대상 명령 (19개):
-    ping, 공지설정, 공지, 멤버목록, 채팅삭제, 팀정하기,
+  관리 대상 명령 (21개):
+    ping, 도움말, 공지설정, 공지, 멤버목록, 채팅삭제, 팀정하기,
     티어등록, 내전랭킹, 내전전적, 내전기록취소, 내전초기화, 내전랭킹채널,
     tft알림설정, tft패치, tft소식, 스팀알림설정, 스팀할인,
-    출석조회, 활동통계
+    출석조회, 활동통계, 활동현황채널
 
 [activity_tracker.py]
   /출석조회    — Manage Guild 필요
                  멤버(기본: 본인) 출석일수·음성·메시지 요약 + 최근 7일
   /활동통계    — Manage Guild 필요
                  서버 전체 활동 CSV ephemeral 첨부
+  /활동현황채널 — Manage Guild 필요. 오늘 활동 현황판 고정 메시지 자동 갱신 채널 (비우면 끔)
 
 [team/cog.py]
   /팀정하기    — 권한 제한 없음 (일반 멤버 사용 가능, /명령설정으로 역할 제한 가능)
@@ -372,6 +374,23 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
 봇 재시작 시:
   이미 음성에 있는 멤버는 on_ready에서 세션만 동기화 (음소거 중이면 음소거 구간도 새로 시작)
   (재시작 직전 구간 초는 누락될 수 있음)
+
+활동 현황판 (activity_board.py + ActivityTracker, 2026-12-07):
+  /활동현황채널 → 메시지 1개 게시·고정, activity.json[guild]["_live_board"]에 channel_id/message_id 저장
+  화면: Components V2 LayoutView
+    Container(초록) 📊 오늘의 활동 — 지금 음성 채널 인원(채널·🔇/🔈·<t:R> 입장), 오늘 합계
+    Container(금색) 🏆 오늘 활동 순위 — 음성 시간 → 채팅 수, 상위 20명
+      음성 시간 = 저장된 오늘 voice_seconds + 진행 중인 세션의 오늘 0시 이후 초
+    ActionRow ◀(항상 잠김) · ▶ · 🔄 새로고침
+      ▶ DynamicItem "activity:board:next" — 21명 이상일 때만 활성. 누른 사람에게만 ephemeral
+        RankPagerView(2페이지부터, 20명/페이지, 순위 번호 이어짐, ◀ ▶, 10분 timeout)를 연다.
+        넘길 때마다 rank_rows()를 다시 계산. 현황판은 공용이라 모두에게 1페이지 고정
+      🔄 DynamicItem "activity:board:refresh" (둘 다 재시작 후에도 동작)
+    footer 마지막 갱신 시각
+  갱신: 음성 상태 변경·채팅마다 schedule → 5초 묶음 후 같은 메시지 edit (NotFound면 새로 게시)
+        board_ticker(60초): 자정 넘김 시 즉시, 음성에 사람이 있으면 마지막 갱신 5분 후
+        새로고침 버튼: 누구나, 서버 전체 10초 재사용 대기(자동 갱신도 대기 시간에 포함)
+  텍스트 제한: 위 칸 1700자·아래 칸 1900자에서 자름 (메시지 전체 4000자)
 
 
 ■ 10. TFT 패치·소식 (tft)
