@@ -366,6 +366,19 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
   oper_voice_mute — 음성 채널에서 운영진에게 서버 음소거된 초 (mute)
                     두 값 모두 채널 이동 시 끊기지 않고, 자정을 넘기면 날짜별 분배
 
+멤버 메타 (날짜와 같은 층, "_" 접두사라 날짜로 읽히지 않음):
+  _user_name — 표시 이름
+  _in_guild  — 지금 서버에 있으면 true, 나갔으면 false (API in_guild)
+  _role_ids  — @everyone 제외 역할 ID 문자열 목록, 나갔으면 [] (API role_ids)
+    갱신: on_ready 보정(_backfill_names, 멤버 목록을 다 받은 서버에서만 false 처리),
+          on_member_update(역할 변경)·on_member_join·on_member_remove, 음성 이벤트·채팅 때
+          활동 기록이 있는 멤버만 저장, 값이 바뀔 때만 파일 저장
+    API: 봇 캐시(최신) 우선, 봇이 서버 정보를 못 불러왔으면 저장값, 둘 다 없으면 null
+    늦게 반영되는 경우 (API는 캐시 우선이라 봇이 켜져 있으면 항상 최신):
+      · 봇이 꺼져 있던 동안의 역할 변경·퇴장 → 재시작 시 _backfill_names가 보정
+      · 서버에서 역할 자체를 삭제 → 디스코드가 멤버별 이벤트를 안 보냄.
+        파일의 _role_ids에 지운 ID가 남았다가 그 멤버의 다음 활동이나 재시작 때 정리
+
 출석 판정:
   attended  — 해당 날짜에 voice_joins/voice_seconds/voice_messages/messages 중 하나라도 > 0
               (음소거 시간은 출석 판정에 쓰지 않음)

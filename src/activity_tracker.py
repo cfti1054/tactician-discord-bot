@@ -62,10 +62,18 @@ MUTE_FIELDS = {
 TRACKED_FIELDS = ATTENDANCE_FIELDS + tuple(MUTE_FIELDS)
 GUILD_NAME_KEY = "_guild_name"
 USER_NAME_KEY = "_user_name"
+# 서버 소속 정보 (API의 in_guild·role_ids로 나감). "_"로 시작해야 날짜 키로 읽히지 않는다.
+IN_GUILD_KEY = "_in_guild"  # 지금 서버에 있으면 true, 나갔으면 false
+ROLE_IDS_KEY = "_role_ids"  # @everyone 제외 역할 ID 문자열 목록, 서버에 없으면 []
 
 
 def is_user_id_key(key: str) -> bool:
     return key.isdigit()
+
+
+def member_role_ids(member: discord.Member) -> list:
+    """@everyone을 뺀 역할 ID 문자열 목록 (JS 정수 범위를 넘으므로 문자열)."""
+    return [str(role.id) for role in member.roles if not role.is_default()]
 
 
 def filter_daily_stats(user_data: dict) -> dict:
@@ -160,6 +168,37 @@ class ActivityStore:
         guild_data[GUILD_NAME_KEY] = guild_name
         user_data = guild_data.setdefault(user_key, {})
         user_data[USER_NAME_KEY] = user_name
+
+    def set_membership(
+        self,
+        guild_id: int,
+        user_id: int,
+        in_guild: bool,
+        role_ids: list,
+    ) -> bool:
+        """이미 기록이 있는 멤버의 소속 정보를 바꾼다(저장은 하지 않음). 바뀌었으면 True.
+
+        활동 기록이 없는 멤버는 항목을 새로 만들지 않는다.
+        """
+        user_data = self.data.get(str(guild_id), {}).get(str(user_id))
+        if not isinstance(user_data, dict):
+            return False
+        role_ids = list(role_ids) if in_guild else []
+        if user_data.get(IN_GUILD_KEY) == in_guild and user_data.get(ROLE_IDS_KEY) == role_ids:
+            return False
+        user_data[IN_GUILD_KEY] = in_guild
+        user_data[ROLE_IDS_KEY] = role_ids
+        return True
+
+    def get_membership(self, guild_id: int, user_id: int) -> tuple:
+        """저장된 (in_guild, role_ids). 아직 저장된 적이 없으면 (None, [])."""
+        user_data = self.data.get(str(guild_id), {}).get(str(user_id), {})
+        in_guild = user_data.get(IN_GUILD_KEY)
+        role_ids = user_data.get(ROLE_IDS_KEY)
+        return (
+            in_guild if isinstance(in_guild, bool) else None,
+            [str(r) for r in role_ids] if isinstance(role_ids, list) else [],
+        )
 
     def _day_stats(self, guild_id: int, user_id: int, date_key: str) -> dict:
         guild_key = str(guild_id)
@@ -433,9 +472,35 @@ class ActivityTracker(commands.Cog):
                 if member and user_data.get(USER_NAME_KEY) != member.display_name:
                     user_data[USER_NAME_KEY] = member.display_name
                     updated = True
+                # 멤버 목록을 다 받은(chunked) 서버에서만 '없음'을 나간 것으로 본다
+                if member is not None:
+                    updated |= self.store.set_membership(guild.id, member.id, True, member_role_ids(member))
+                elif guild.chunked:
+                    updated |= self.store.set_membership(guild.id, int(user_key), False, [])
 
         if updated:
             await self.store.save()
+
+    async def _save_membership(self, member: discord.Member, in_guild: bool) -> None:
+        """기록이 있는 멤버의 _in_guild·_role_ids를 바꾸고, 바뀌었을 때만 저장한다."""
+        if member.bot or not self._should_track(member.guild.id):
+            return
+        roles = member_role_ids(member) if in_guild else []
+        if self.store.set_membership(member.guild.id, member.id, in_guild, roles):
+            await self.store.save()
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
+        if before.roles != after.roles:
+            await self._save_membership(after, True)
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member) -> None:
+        await self._save_membership(member, True)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: discord.Member) -> None:
+        await self._save_membership(member, False)
 
     def _should_track(self, guild_id: Optional[int]) -> bool:
         if guild_id is None:
@@ -491,6 +556,7 @@ class ActivityTracker(commands.Cog):
 
         # 음소거 토글·입장·퇴장 모두 여기서 처리 (채널 이동은 음소거 구간을 끊지 않음)
         await self._sync_mute(member, after)
+        await self._save_membership(member, True)  # 처음 기록된 멤버도 소속 정보를 바로 채움
         self.schedule_board_update(member.guild)
 
     async def _sync_mute(
@@ -531,6 +597,8 @@ class ActivityTracker(commands.Cog):
             message.author.display_name,
             "voice_messages" if in_voice_chat else "messages",
         )
+        if isinstance(message.author, discord.Member):
+            await self._save_membership(message.author, True)
         self.schedule_board_update(message.guild)
 
     # ---------------------------------------------------------------- 활동 현황판
