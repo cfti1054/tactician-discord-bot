@@ -21,7 +21,15 @@ ACTIVITY_FILE = os.getenv(
     "ACTIVITY_FILE",
     os.path.join(PROJECT_ROOT, "data", "activity.json"),
 )
-TRACKED_FIELDS = ("voice_joins", "voice_seconds", "voice_messages", "messages")
+ATTENDANCE_FIELDS = ("voice_joins", "voice_seconds", "voice_messages", "messages")
+# 음성 채널 안에서 마이크가 꺼져 있던 초. 출석 판정에는 쓰지 않는다.
+#   user_voice_mute — 본인이 마이크를 끈 시간 (VoiceState.self_mute)
+#   oper_voice_mute — 운영진이 서버 음소거한 시간 (VoiceState.mute)
+MUTE_FIELDS = {
+    "user_voice_mute": lambda state: state.self_mute,
+    "oper_voice_mute": lambda state: state.mute,
+}
+TRACKED_FIELDS = ATTENDANCE_FIELDS + tuple(MUTE_FIELDS)
 GUILD_NAME_KEY = "_guild_name"
 USER_NAME_KEY = "_user_name"
 
@@ -84,7 +92,7 @@ def format_duration(total_seconds: int) -> str:
 
 
 def is_attendance_day(day_stats: dict) -> bool:
-    return any(day_stats.get(field, 0) > 0 for field in TRACKED_FIELDS)
+    return any(day_stats.get(field, 0) > 0 for field in ATTENDANCE_FIELDS)
 
 
 class ActivityStore:
@@ -148,10 +156,11 @@ class ActivityStore:
         day_stats[field] += amount
         await self.save()
 
-    async def add_voice_seconds(
+    async def add_seconds(
         self,
         guild_id: int,
         user_id: int,
+        field: str,
         seconds_by_day: Dict[str, int],
         guild_name: str = "",
         user_name: str = "",
@@ -162,8 +171,25 @@ class ActivityStore:
             if seconds <= 0:
                 continue
             day_stats = self._day_stats(guild_id, user_id, date_key)
-            day_stats["voice_seconds"] += seconds
+            day_stats[field] += seconds
         await self.save()
+
+    async def add_voice_seconds(
+        self,
+        guild_id: int,
+        user_id: int,
+        seconds_by_day: Dict[str, int],
+        guild_name: str = "",
+        user_name: str = "",
+    ) -> None:
+        await self.add_seconds(
+            guild_id,
+            user_id,
+            "voice_seconds",
+            seconds_by_day,
+            guild_name=guild_name,
+            user_name=user_name,
+        )
 
     def get_user_stats(self, guild_id: int, user_id: int) -> dict:
         user_data = self.data.get(str(guild_id), {}).get(str(user_id), {})
@@ -287,6 +313,8 @@ class ActivityTracker(commands.Cog):
         self.guild_id = int(guild_id) if guild_id else None
         self.store = ActivityStore()
         self.voice_sessions: dict[tuple[int, int], datetime] = {}
+        # (guild_id, user_id, field) → 음소거 시작 시각
+        self.mute_sessions: dict[tuple[int, int, str], datetime] = {}
 
     async def cog_load(self) -> None:
         self.store.load()
@@ -306,6 +334,7 @@ class ActivityTracker(commands.Cog):
                     if session_key not in self.voice_sessions:
                         self.voice_sessions[session_key] = datetime.now(KST)
                         synced += 1
+                    await self._sync_mute(member, member.voice)
         if synced:
             print(f"음성 세션 동기화 완료 : {synced}명")
         await self._backfill_names()
@@ -375,20 +404,42 @@ class ActivityTracker(commands.Cog):
         if before.channel is None and after.channel is not None:
             self.voice_sessions[session_key] = datetime.now(KST)
             await self._record_voice_join(member)
-            return
-
-        if before.channel is not None and after.channel is None:
+        elif before.channel is not None and after.channel is None:
             joined_at = self.voice_sessions.pop(session_key, None)
             if joined_at is not None:
                 await self._record_voice_leave(member, joined_at)
-            return
-
-        if before.channel is not None and after.channel is not None and before.channel != after.channel:
+        elif before.channel is not None and after.channel is not None and before.channel != after.channel:
             joined_at = self.voice_sessions.get(session_key)
             if joined_at is not None:
                 await self._record_voice_leave(member, joined_at)
             self.voice_sessions[session_key] = datetime.now(KST)
             await self._record_voice_join(member)
+
+        # 음소거 토글·입장·퇴장 모두 여기서 처리 (채널 이동은 음소거 구간을 끊지 않음)
+        await self._sync_mute(member, after)
+
+    async def _sync_mute(
+        self,
+        member: discord.Member,
+        state: Optional[discord.VoiceState],
+    ) -> None:
+        in_voice = state is not None and state.channel is not None
+        now = datetime.now(KST)
+        for field, is_muted in MUTE_FIELDS.items():
+            key = (member.guild.id, member.id, field)
+            active = in_voice and is_muted(state)
+            if active and key not in self.mute_sessions:
+                self.mute_sessions[key] = now
+            elif not active and key in self.mute_sessions:
+                started_at = self.mute_sessions.pop(key)
+                await self.store.add_seconds(
+                    member.guild.id,
+                    member.id,
+                    field,
+                    distribute_seconds(started_at, now),
+                    guild_name=member.guild.name,
+                    user_name=member.display_name,
+                )
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -449,7 +500,9 @@ class ActivityTracker(commands.Cog):
                 f"`{date_key}` · 입장 {day_stats.get('voice_joins', 0)}회 · "
                 f"음성 {format_duration(day_stats.get('voice_seconds', 0))} · "
                 f"음성채팅 {day_stats.get('voice_messages', 0)} · "
-                f"메시지 {day_stats.get('messages', 0)}"
+                f"메시지 {day_stats.get('messages', 0)} · "
+                f"마이크 끔 {format_duration(day_stats.get('user_voice_mute', 0))} · "
+                f"서버 음소거 {format_duration(day_stats.get('oper_voice_mute', 0))}"
             )
 
         embed = discord.Embed(
@@ -465,6 +518,16 @@ class ActivityTracker(commands.Cog):
         )
         embed.add_field(name="음성 채팅", value=f"{summary['voice_messages']}개", inline=True)
         embed.add_field(name="일반 메시지", value=f"{summary['messages']}개", inline=True)
+        embed.add_field(
+            name="마이크 끔",
+            value=format_duration(summary["user_voice_mute"]),
+            inline=True,
+        )
+        embed.add_field(
+            name="서버 음소거",
+            value=format_duration(summary["oper_voice_mute"]),
+            inline=True,
+        )
         embed.add_field(name="최근 7일", value="\n".join(recent_lines), inline=False)
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -509,17 +572,20 @@ class ActivityTracker(commands.Cog):
                     summary["voice_seconds"],
                     summary["voice_messages"],
                     summary["messages"],
+                    summary["user_voice_mute"],
+                    summary["oper_voice_mute"],
                 )
             )
 
         rows.sort(key=lambda row: row[0].lower())
 
         buffer = io.StringIO()
-        buffer.write("이름,유저ID,출석일수,음성입장,음성시간(초),음성채팅,일반메시지\n")
+        buffer.write(
+            "이름,유저ID,출석일수,음성입장,음성시간(초),음성채팅,일반메시지,"
+            "마이크끔(초),서버음소거(초)\n"
+        )
         for row in rows:
-            buffer.write(
-                f"{row[0]},{row[1]},{row[2]},{row[3]},{row[4]},{row[5]},{row[6]}\n"
-            )
+            buffer.write(",".join(str(value) for value in row) + "\n")
 
         filename = f"activity_{interaction.guild.name}.csv"
         file = discord.File(

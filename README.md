@@ -212,3 +212,12 @@ curl -H "Authorization: Bearer YOUR_API_KEY" \
 OpenAPI docs: `http://localhost:8000/docs`
 
 포인트 계산·지급은 이 API 밖에서 수행합니다. `qualified_days`를 출석 일수로 사용하면 됩니다.
+
+각 멤버 항목에는 서버 소속 정보도 들어 있습니다. 봇은 거르지 않으므로, 필요하면 받는 쪽에서 거르면 됩니다.
+
+| 필드 | 설명 |
+|------|------|
+| `in_guild` | 지금 서버에 있으면 `true`, 나갔으면 `false`. 봇이 서버 정보를 아직 못 불러왔으면 `null` |
+| `role_ids` | 가진 역할 ID 목록 (문자열, `@everyone` 제외). 서버에 없으면 `[]` |
+
+예: "서버에 있고 역할이 하나라도 있는 사람만" → `in_guild === true && role_ids.length > 0`

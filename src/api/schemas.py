@@ -22,6 +22,8 @@ class DailyActivity(BaseModel):
     voice_seconds: int
     voice_messages: int
     messages: int
+    user_voice_mute: int = 0
+    oper_voice_mute: int = 0
     attended: bool
     qualified: bool
 
@@ -35,6 +37,12 @@ class MemberPeriodSummary(BaseModel):
     voice_seconds: int
     voice_messages: int
     messages: int
+    user_voice_mute: int = 0
+    oper_voice_mute: int = 0
+    # 지금 서버에 있는지. 봇이 서버 정보를 아직 못 불러왔으면 null
+    in_guild: Optional[bool] = None
+    # 가진 역할 ID (@everyone 제외). 서버에 없으면 빈 배열. JS 정수 범위를 넘으므로 문자열
+    role_ids: List[str] = Field(default_factory=list)
 
 
 class MemberPeriodDetail(MemberPeriodSummary):

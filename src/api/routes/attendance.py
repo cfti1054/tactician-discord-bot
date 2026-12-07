@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from activity_tracker import ActivityStore, KST
 from api.auth import verify_api_key, verify_guild_access
-from api.deps import get_store
+from api.deps import get_bot, get_store
 from api.schemas import (
     AttendanceCriteria,
     AttendanceReport,
@@ -36,6 +36,27 @@ def _period(from_date: date, to_date: date) -> Period:
     )
 
 
+def _attach_membership(bot, guild_id: int, members: list) -> list:
+    """각 멤버 요약에 in_guild(현재 서버에 있는지)와 role_ids(@everyone 제외)를 붙인다.
+
+    봇 멤버 캐시만 읽는다. 서버 정보를 아직 못 불러왔으면 in_guild는 None으로 둔다.
+    """
+    guild = bot.get_guild(guild_id) if bot is not None else None
+    for summary in members:
+        if guild is None:
+            summary["in_guild"] = None
+            summary["role_ids"] = []
+            continue
+        member = guild.get_member(int(summary["user_id"]))
+        summary["in_guild"] = member is not None
+        summary["role_ids"] = (
+            [str(role.id) for role in member.roles if not role.is_default()]
+            if member is not None
+            else []
+        )
+    return members
+
+
 @router.get(
     "/guilds/{guild_id}/attendance-report",
     response_model=AttendanceReport,
@@ -51,6 +72,7 @@ def attendance_report(
         description="이 초 이상이면 해당 일을 유효 출석(qualified)으로 표시",
     ),
     store: ActivityStore = Depends(get_store),
+    bot=Depends(get_bot),
 ):
     _validate_period(from_date, to_date)
     members = store.summarize_guild_period(
@@ -61,6 +83,7 @@ def attendance_report(
         include_daily=True,
         skip_empty=True,
     )
+    _attach_membership(bot, int(guild_id), members)
     return AttendanceReport(
         guild_id=guild_id,
         guild_name=store.get_guild_name(int(guild_id)),
@@ -83,6 +106,7 @@ def members_summary(
     to_date: date = Query(..., alias="to", description="종료일 (KST, YYYY-MM-DD)"),
     min_voice_seconds: int = Query(0, ge=0),
     store: ActivityStore = Depends(get_store),
+    bot=Depends(get_bot),
 ):
     _validate_period(from_date, to_date)
     members = store.summarize_guild_period(
@@ -93,6 +117,7 @@ def members_summary(
         include_daily=False,
         skip_empty=True,
     )
+    _attach_membership(bot, int(guild_id), members)
     return MemberSummaryReport(
         guild_id=guild_id,
         guild_name=store.get_guild_name(int(guild_id)),
@@ -116,6 +141,7 @@ def member_detail(
     to_date: date = Query(..., alias="to", description="종료일 (KST, YYYY-MM-DD)"),
     min_voice_seconds: int = Query(0, ge=0),
     store: ActivityStore = Depends(get_store),
+    bot=Depends(get_bot),
 ):
     _validate_period(from_date, to_date)
     if not user_id.isdigit():
@@ -124,7 +150,7 @@ def member_detail(
     if not store.has_user(int(guild_id), int(user_id)):
         raise HTTPException(status_code=404, detail="해당 멤버의 활동 데이터가 없습니다.")
 
-    return store.summarize_user_period(
+    summary = store.summarize_user_period(
         int(guild_id),
         int(user_id),
         from_date.isoformat(),
@@ -132,3 +158,5 @@ def member_detail(
         min_voice_seconds,
         include_daily=True,
     )
+    _attach_membership(bot, int(guild_id), [summary])
+    return summary

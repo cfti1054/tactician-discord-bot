@@ -360,13 +360,17 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
   voice_seconds   — 음성 체류 초 (자정 넘기면 날짜별 분배)
   voice_messages  — 음성/스테이지 채널 채팅 수
   messages        — 일반 텍스트 채널 메시지 수
+  user_voice_mute — 음성 채널에서 본인이 마이크를 끈 초 (self_mute, 헤드셋 음소거로 자동 꺼진 구간 포함)
+  oper_voice_mute — 음성 채널에서 운영진에게 서버 음소거된 초 (mute)
+                    두 값 모두 채널 이동 시 끊기지 않고, 자정을 넘기면 날짜별 분배
 
 출석 판정:
-  attended  — 해당 날짜에 위 항목 중 하나라도 > 0
+  attended  — 해당 날짜에 voice_joins/voice_seconds/voice_messages/messages 중 하나라도 > 0
+              (음소거 시간은 출석 판정에 쓰지 않음)
   qualified — voice_seconds >= min_voice_seconds (API 쿼리, 기본 0)
 
 봇 재시작 시:
-  이미 음성에 있는 멤버는 on_ready에서 세션만 동기화
+  이미 음성에 있는 멤버는 on_ready에서 세션만 동기화 (음소거 중이면 음소거 구간도 새로 시작)
   (재시작 직전 구간 초는 누락될 수 있음)
 
 
