@@ -2,14 +2,15 @@
 
   📊 오늘의 활동      — 지금 음성 채널 인원·음소거 상태, 오늘 합계
   🏆 오늘 활동 순위   — 오늘(KST) 음성 시간 → 채팅 수, 10명씩 ◀ ▶
-  📈 전체 통계 순위   — 서버에 있는 멤버의 누적 5개 항목, 10명씩 ◀ ▶
+  📈 전체 통계 순위   — 서버에 있는 멤버의 한 달(1일~말일, KST) 5개 항목, 📅 월 선택 + 10명씩 ◀ ▶
 
-버튼은 모두 현황판 메시지 자체를 수정한다(새 메시지·알림 없음).
+버튼·드롭다운은 모두 현황판 메시지 자체를 수정한다(새 메시지·알림 없음).
 화면 계산은 순수 함수로 두고(테스트 용이), 메시지 게시·수정은 ActivityTracker Cog가 맡는다.
 """
 
 from __future__ import annotations
 
+import calendar
 import math
 from dataclasses import dataclass
 from datetime import datetime
@@ -110,9 +111,51 @@ def _badge(index: int) -> str:
     return MEDALS[index] if index < len(MEDALS) else f"`{index + 1:>2}`"
 
 
-def _day_entries(user_data: dict) -> Iterable[dict]:
+def month_prefix(moment: datetime) -> str:
+    """activity.json 날짜 키(YYYY-MM-DD)에서 이번 달을 고르는 접두사."""
+    return moment.strftime("%Y-%m-")
+
+
+def month_start(moment: datetime) -> datetime:
+    return moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def month_range_label(moment: datetime) -> str:
+    last_day = calendar.monthrange(moment.year, moment.month)[1]
+    return f"{moment.month}/1 ~ {moment.month}/{last_day}"
+
+
+def month_key(moment: datetime) -> str:
+    """월 선택 값 (YYYY-MM)."""
+    return moment.strftime("%Y-%m")
+
+
+def parse_month_key(key: str, tz) -> Optional[datetime]:
+    """'YYYY-MM' → 그 달 1일 0시. 형식이 틀리면 None."""
+    try:
+        year, month = (int(part) for part in key.split("-"))
+        return datetime(year, month, 1, tzinfo=tz)
+    except (ValueError, TypeError):
+        return None
+
+
+def month_title(month: datetime, now: datetime) -> str:
+    return f"{month.month}월" if month.year == now.year else f"{month.year}년 {month.month}월"
+
+
+def available_months(guild_users: Dict[str, dict], now: datetime, limit: int = 25) -> List[str]:
+    """기록이 있는 달(YYYY-MM)을 최신순으로. 이번 달은 기록이 없어도 항상 포함. 드롭다운 최대 25개."""
+    months = {month_key(now)}
+    for user_data in guild_users.values():
+        for key in user_data or {}:
+            if len(key) == 10 and key[4] == "-" and key[7] == "-" and key[:4].isdigit():
+                months.add(key[:7])
+    return sorted(months, reverse=True)[:limit]
+
+
+def _day_entries(user_data: dict, prefix: str = "") -> Iterable[dict]:
     for key, value in user_data.items():
-        if not key.startswith("_") and isinstance(value, dict):
+        if not key.startswith("_") and key.startswith(prefix) and isinstance(value, dict):
             yield value
 
 
@@ -147,10 +190,12 @@ def build_total_rows(
     live_voice_seconds: Dict[str, int],
     live_mute_seconds: Dict[str, int],
     name_of: Callable[[str], str],
+    date_prefix: str = "",
 ) -> List[TotalRow]:
-    """서버에 지금 있는 멤버의 누적 통계. 음성 시간 → 채팅 수 → 입장 횟수 순.
+    """서버에 지금 있는 멤버의 기간 통계. 음성 시간 → 채팅 수 → 입장 횟수 순.
 
-    live_*: 아직 끝나지 않은 음성·음소거 구간의 초 (저장값에 더함).
+    date_prefix: 날짜 키 접두사로 기간을 고른다 (예: "2026-12-" = 12월). 비우면 전체 기간.
+    live_*: 아직 끝나지 않은 음성·음소거 구간 중 그 기간에 해당하는 초 (저장값에 더함).
     """
     user_ids = set(guild_users) | set(live_voice_seconds) | set(live_mute_seconds)
     rows: List[TotalRow] = []
@@ -158,7 +203,7 @@ def build_total_rows(
         if not in_guild(user_id):
             continue
         totals = {"voice_joins": 0, "voice_seconds": 0, "voice_messages": 0, "messages": 0, "user_voice_mute": 0}
-        for day in _day_entries(guild_users.get(user_id) or {}):
+        for day in _day_entries(guild_users.get(user_id) or {}, date_prefix):
             for field in totals:
                 totals[field] += int(day.get(field, 0))
         totals["voice_seconds"] += int(live_voice_seconds.get(user_id, 0))
@@ -267,8 +312,19 @@ def build_rank_text(rank_rows: List[RankRow], page: int = 0) -> str:
     )
 
 
-def build_total_text(total_rows: List[TotalRow], page: int = 0) -> str:
-    """전체 통계 순위 page(0부터). 다섯 항목을 0이어도 모두 보여 준다."""
+def build_total_text(
+    total_rows: List[TotalRow],
+    month: datetime,
+    page: int = 0,
+    now: Optional[datetime] = None,
+) -> str:
+    """month(그 달 아무 시각) 통계 순위 page(0부터). 다섯 항목을 0이어도 모두 보여 준다.
+
+    now: 이번 달인지 판단용 (기본 month와 같음 = 이번 달).
+    """
+    now = now or month
+    is_current = month_key(month) == month_key(now)
+    note = "매월 1일 새로 집계" if is_current else "지난 달 기록"
 
     def line_of(index: int, row: TotalRow) -> str:
         return (
@@ -279,11 +335,14 @@ def build_total_text(total_rows: List[TotalRow], page: int = 0) -> str:
         )
 
     return _page_text(
-        ["## 📈 전체 통계 순위", "-# 지금 서버에 있는 멤버 · 처음 기록부터 누적 · 음성 시간 순"],
+        [
+            f"## 📈 전체 통계 순위 ({month_title(month, now)})",
+            f"-# {month_range_label(month)} · 지금 서버에 있는 멤버 · 음성 시간 순 · {note}",
+        ],
         total_rows,
         page,
         line_of,
-        "아직 기록된 활동이 없습니다.",
+        f"{'아직 ' if is_current else ''}{month_title(month, now)}에 기록된 활동이 없습니다.",
         TOTAL_RANK_TEXT_LIMIT,
     )
 
@@ -351,6 +410,49 @@ class BoardPageButton(
         await cog.handle_board_page(interaction, self.section, -1 if self.direction == "prev" else 1)
 
 
+class BoardMonthSelect(
+    discord.ui.DynamicItem[discord.ui.Select],
+    template=r"activity:board:month",
+):
+    """📈 박스의 월 선택 — 현황판 메시지 자체를 고른 달의 통계로 바꾼다 (모두에게 공통)."""
+
+    def __init__(self, select: discord.ui.Select) -> None:
+        super().__init__(select)
+
+    @classmethod
+    def build(cls, months: Sequence[str], selected: str, now: datetime) -> "BoardMonthSelect":
+        options = []
+        for key in months:
+            month = parse_month_key(key, now.tzinfo)
+            if month is None:
+                continue
+            label = f"{month.year}년 {month.month}월"
+            if key == month_key(now):
+                label += " (이번 달)"
+            options.append(discord.SelectOption(label=label, value=key, default=key == selected, emoji="📅"))
+        return cls(
+            discord.ui.Select(
+                custom_id="activity:board:month",
+                placeholder="📅 볼 달 선택",
+                options=options,
+                min_values=1,
+                max_values=1,
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Select, match):
+        return cls(item)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = _get_cog(interaction)
+        values = self.item.values
+        if cog is None or not values:
+            await interaction.response.defer()
+            return
+        await cog.handle_board_month(interaction, values[0])
+
+
 def _page_row(section: str, page: int, total_rows: int) -> discord.ui.ActionRow:
     page = clamp_page(page, total_rows)
     return discord.ui.ActionRow(
@@ -367,10 +469,15 @@ def build_board_view(
     total_rows: List[TotalRow],
     total_joins: int,
     pages: Optional[Dict[str, int]] = None,
+    total_month: Optional[datetime] = None,
+    months: Optional[Sequence[str]] = None,
 ) -> discord.ui.LayoutView:
+    """total_month: 📈 박스가 보여 주는 달 (기본 이번 달). months: 월 선택지 (기본 이번 달만)."""
     pages = pages or {}
     today_page = clamp_page(pages.get(SECTION_TODAY, 0), len(rank_rows))
     total_page = clamp_page(pages.get(SECTION_TOTAL, 0), len(total_rows))
+    total_month = total_month or now
+    months = list(months or [month_key(now)])
 
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(
@@ -388,7 +495,8 @@ def build_board_view(
     )
     view.add_item(
         discord.ui.Container(
-            discord.ui.TextDisplay(content=build_total_text(total_rows, total_page)),
+            discord.ui.TextDisplay(content=build_total_text(total_rows, total_month, total_page, now)),
+            discord.ui.ActionRow(BoardMonthSelect.build(months, month_key(total_month), now)),
             _page_row(SECTION_TOTAL, total_page, len(total_rows)),
             accent_colour=TOTAL_COLOR,
         )
@@ -398,7 +506,7 @@ def build_board_view(
         discord.ui.TextDisplay(
             content=(
                 f"-# 마지막 갱신 {discord.utils.format_dt(now, 'T')} · 활동이 생기면 자동으로 바뀝니다. "
-                f"넘긴 페이지는 {int(BOARD_PAGE_RESET_SECONDS // 60)}분 뒤 첫 페이지로 돌아갑니다."
+                f"넘긴 페이지·고른 달은 {int(BOARD_PAGE_RESET_SECONDS // 60)}분 뒤 처음(이번 달 1페이지)으로 돌아갑니다."
             )
         )
     )

@@ -22,7 +22,9 @@ from activity_board import (
     BOARD_REFRESH_COOLDOWN,
     NO_MENTIONS,
     SECTION_TODAY,
+    SECTION_TOTAL,
     SECTIONS,
+    BoardMonthSelect,
     BoardPageButton,
     BoardRefreshButton,
     RankRow,
@@ -32,7 +34,12 @@ from activity_board import (
     build_rank_rows,
     clamp_page,
     build_total_rows,
+    available_months,
     iter_voice_members,
+    month_key,
+    month_prefix,
+    month_start,
+    parse_month_key,
     total_joins_today,
 )
 
@@ -368,17 +375,18 @@ class ActivityTracker(commands.Cog):
         self._board_last_edit: Dict[int, float] = {}  # time.monotonic()
         self._board_date: Dict[int, str] = {}  # 마지막으로 그린 날짜 (자정 넘김 감지)
         self._board_pages: Dict[int, Dict[str, int]] = {}  # 순위 박스별 현재 페이지 (모두에게 공통)
-        self._board_paged_at: Dict[int, float] = {}  # 마지막으로 페이지를 넘긴 시각
+        self._board_paged_at: Dict[int, float] = {}  # 마지막으로 페이지를 넘기거나 달을 고른 시각
+        self._board_month: Dict[int, str] = {}  # 📈 박스에서 고른 달 (YYYY-MM, 없으면 이번 달)
 
     async def cog_load(self) -> None:
         self.store.load()
-        self.bot.add_dynamic_items(BoardRefreshButton, BoardPageButton)
+        self.bot.add_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect)
         self.board_ticker.start()
         print(f"활동 집계 모듈 로드 완료 (저장 경로: {self.store.filepath})")
 
     async def cog_unload(self) -> None:
         self.board_ticker.cancel()
-        self.bot.remove_dynamic_items(BoardRefreshButton, BoardPageButton)
+        self.bot.remove_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect)
         for task in self._board_tasks.values():
             task.cancel()
 
@@ -526,26 +534,27 @@ class ActivityTracker(commands.Cog):
         self.schedule_board_update(message.guild)
 
     # ---------------------------------------------------------------- 활동 현황판
-    def _live_voice_seconds(self, guild_id: int, now: datetime, today_only: bool = True) -> Dict[str, int]:
-        """아직 음성에 있는 멤버의 진행 중인 초. today_only면 오늘(KST 0시) 이후만."""
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    def _live_voice_seconds(
+        self, guild_id: int, now: datetime, since: Optional[datetime] = None
+    ) -> Dict[str, int]:
+        """아직 음성에 있는 멤버의 진행 중인 초 중 since 이후분. 기본 since = 오늘 KST 0시."""
+        since = since or now.replace(hour=0, minute=0, second=0, microsecond=0)
         live: Dict[str, int] = {}
         for (session_guild, user_id), joined_at in self.voice_sessions.items():
             if session_guild != guild_id:
                 continue
-            start = max(joined_at, midnight) if today_only else joined_at
-            seconds = int((now - start).total_seconds())
+            seconds = int((now - max(joined_at, since)).total_seconds())
             if seconds > 0:
                 live[str(user_id)] = seconds
         return live
 
-    def _live_mute_seconds(self, guild_id: int, now: datetime) -> Dict[str, int]:
-        """아직 끝나지 않은 본인 마이크 음소거(user_voice_mute) 구간의 초."""
+    def _live_mute_seconds(self, guild_id: int, now: datetime, since: datetime) -> Dict[str, int]:
+        """아직 끝나지 않은 본인 마이크 음소거(user_voice_mute) 구간 중 since 이후분의 초."""
         live: Dict[str, int] = {}
         for (session_guild, user_id, field), started_at in self.mute_sessions.items():
             if session_guild != guild_id or field != "user_voice_mute":
                 continue
-            seconds = int((now - started_at).total_seconds())
+            seconds = int((now - max(started_at, since)).total_seconds())
             if seconds > 0:
                 live[str(user_id)] = seconds
         return live
@@ -568,24 +577,46 @@ class ActivityTracker(commands.Cog):
             self._name_of(guild),
         )
 
-    def total_rows(self, guild: discord.Guild, now: Optional[datetime] = None) -> list[TotalRow]:
-        """서버에 지금 있는 멤버만, 처음 기록부터 누적."""
+    def total_rows(
+        self,
+        guild: discord.Guild,
+        now: Optional[datetime] = None,
+        month: Optional[datetime] = None,
+    ) -> list[TotalRow]:
+        """서버에 지금 있는 멤버만, month(기본 이번 달, KST 1일~말일) 집계.
+
+        이번 달이면 진행 중인 음성·음소거 구간의 1일 0시 이후분을 더하고, 지난 달은 저장값만 쓴다.
+        """
         now = now or datetime.now(KST)
+        month = month or now
+        if month_key(month) == month_key(now):
+            since = month_start(now)
+            live_voice = self._live_voice_seconds(guild.id, now, since=since)
+            live_mute = self._live_mute_seconds(guild.id, now, since=since)
+        else:
+            live_voice, live_mute = {}, {}
         return build_total_rows(
             self.store.get_guild_stats(guild.id),
             lambda user_id: guild.get_member(int(user_id)) is not None,
-            self._live_voice_seconds(guild.id, now, today_only=False),
-            self._live_mute_seconds(guild.id, now),
+            live_voice,
+            live_mute,
             self._name_of(guild),
+            date_prefix=month_prefix(month),
         )
 
     def _current_pages(self, guild_id: int) -> Dict[str, int]:
-        """한동안 아무도 넘기지 않았으면 첫 페이지로 되돌린다."""
+        """한동안 아무도 넘기거나 달을 고르지 않았으면 이번 달 첫 페이지로 되돌린다."""
         paged_at = self._board_paged_at.get(guild_id)
         if paged_at is not None and time.monotonic() - paged_at >= BOARD_PAGE_RESET_SECONDS:
             self._board_pages.pop(guild_id, None)
             self._board_paged_at.pop(guild_id, None)
+            self._board_month.pop(guild_id, None)
         return self._board_pages.setdefault(guild_id, {section: 0 for section in SECTIONS})
+
+    def _selected_month(self, guild_id: int, now: datetime) -> datetime:
+        self._current_pages(guild_id)  # 시간이 지났으면 고른 달도 함께 초기화
+        selected = parse_month_key(self._board_month.get(guild_id, ""), KST)
+        return selected or now
 
     def build_board_view(self, guild: discord.Guild) -> discord.ui.LayoutView:
         now = datetime.now(KST)
@@ -604,13 +635,16 @@ class ActivityTracker(commands.Cog):
         ]
         voice_rows.sort(key=lambda row: (row.channel_name.lower(), row.name.lower()))
         self._board_date[guild.id] = date_key
+        month = self._selected_month(guild.id, now)
         return build_board_view(
             now,
             voice_rows,
             self.rank_rows(guild, now),
-            self.total_rows(guild, now),
+            self.total_rows(guild, now, month),
             total_joins_today(guild_users, date_key),
             pages=self._current_pages(guild.id),
+            total_month=month,
+            months=available_months(guild_users, now),
         )
 
     async def _edit_from_button(self, interaction: discord.Interaction) -> None:
@@ -633,10 +667,33 @@ class ActivityTracker(commands.Cog):
             await interaction.response.defer()
             return
         guild = interaction.guild
-        rows = self.rank_rows(guild) if section == SECTION_TODAY else self.total_rows(guild)
+        now = datetime.now(KST)
+        if section == SECTION_TODAY:
+            rows = self.rank_rows(guild, now)
+        else:
+            rows = self.total_rows(guild, now, self._selected_month(guild.id, now))
         pages = self._current_pages(guild.id)
         # 마지막 페이지에서 ▶를 연타해도 쌓이지 않게 범위 안으로 맞춰 저장
         pages[section] = clamp_page(pages.get(section, 0) + step, len(rows))
+        self._board_paged_at[guild.id] = time.monotonic()
+        await self._edit_from_button(interaction)
+
+    async def handle_board_month(self, interaction: discord.Interaction, key: str) -> None:
+        """📈 박스 월 선택: 현황판 메시지 자체를 고른 달의 통계로 바꾼다 (모두에게 공통)."""
+        if not self._button_guild_ok(interaction):
+            await interaction.response.defer()
+            return
+        guild = interaction.guild
+        now = datetime.now(KST)
+        if key not in available_months(self.store.get_guild_stats(guild.id), now):
+            await interaction.response.defer()
+            return
+        pages = self._current_pages(guild.id)
+        if key == month_key(now):
+            self._board_month.pop(guild.id, None)
+        else:
+            self._board_month[guild.id] = key
+        pages[SECTION_TOTAL] = 0  # 달을 바꾸면 1페이지부터
         self._board_paged_at[guild.id] = time.monotonic()
         await self._edit_from_button(interaction)
 

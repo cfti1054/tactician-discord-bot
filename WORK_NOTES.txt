@@ -381,14 +381,21 @@ ELO 비중, 포지션 비용, K 32/40, 패배 ×0.5)만 Python으로 옮겼다. 
     Container(초록) 📊 오늘의 활동 — 지금 음성 채널 인원 15명까지(채널·🔇/🔈·<t:R> 입장), 오늘 합계
     Container(금색) 🏆 오늘 활동 순위 — 음성 시간 → 채팅 수, 10명/페이지 + ◀ ▶
       음성 시간 = 저장된 오늘 voice_seconds + 진행 중인 세션의 오늘 0시 이후 초
-    Container(블러플) 📈 전체 통계 순위 — 10명/페이지 + ◀ ▶
-      대상: guild.get_member()가 있는 멤버(지금 서버에 있음)만, 모든 날짜 누적
+    Container(블러플) 📈 전체 통계 순위 (N월) — 10명/페이지 + ◀ ▶
+      대상: guild.get_member()가 있는 멤버(지금 서버에 있음)만, 이번 달(KST) 집계
+        날짜 키 접두사 "YYYY-MM-"로 고름 → 매월 1일 0시에 새 달로 (ticker의 날짜 변경 감지로 갱신)
       항목: voice_joins · voice_seconds · voice_messages · messages · user_voice_mute(음소거)
-      진행 중인 음성 세션 전체 초·본인 음소거 구간 초를 더함. 음성 시간 → 채팅 수 → 입장 순
+      진행 중인 음성 세션·본인 음소거 구간은 max(시작, 이번 달 1일 0시) 이후 초만 더함
+      정렬: 음성 시간 → 채팅 수 → 입장 순. 버튼 custom_id는 "total" 그대로
+      📅 월 선택: DynamicItem[Select] "activity:board:month", 값 YYYY-MM
+        선택지 = activity.json 날짜 키에 있는 달 + 이번 달, 최신순 최대 25개 (available_months)
+        고른 달은 메모리(_board_month), 이번 달을 고르거나 3분 지나면 지움(_selected_month)
+        달을 바꾸면 📈 페이지 0으로. 지난 달은 진행 중 음성·음소거 시간을 더하지 않음
+        목록에 없는 값은 무시(defer)
     ActionRow 🔄 새로고침, footer 마지막 갱신 시각
   버튼 (모두 DynamicItem, 재시작 후에도 동작, 새 메시지 없이 interaction.response.edit_message만 사용):
     ◀ ▶ "activity:board:{today|total}:{prev|next}" — 현황판 자체 페이지를 넘김(모두 공통).
-        페이지 상태는 메모리(_board_pages), 3분간 안 넘기면 첫 페이지(_current_pages, ticker가 다시 그림)
+        페이지 상태는 메모리(_board_pages), 3분간 안 넘기거나 달을 안 고르면 이번 달 첫 페이지(_current_pages, ticker가 다시 그림)
         범위를 넘는 ▶는 마지막 페이지에 고정, 끝 페이지에서 해당 화살표 잠금
     🔄 "activity:board:refresh" — 서버 전체 10초 재사용 대기, 대기 중·현황판 꺼짐이면 defer()만 (안내 없음)
   갱신: 음성 상태 변경·채팅마다 schedule → 5초 묶음 후 같은 메시지 edit (NotFound면 새로 게시)
