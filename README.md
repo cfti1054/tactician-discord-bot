@@ -26,6 +26,8 @@ TFT·Steam 알림 상태 파일(`tft_digest.json`, `steam_digest.json`)은 봇�
 - `GUILD_ID` — optional (faster slash-command sync; also limits REST API access to that server)
 - `API_KEY` — required for REST API (`Authorization: Bearer <API_KEY>`)
 - `PORT` — REST API port (default `8000`; Railway injects this automatically)
+- `GARDEN_SECRET` — optional (나무 정원 개인 링크 서명 키. 없으면 `API_KEY`를 씀. 바꾸면 이전 링크는 모두 무효)
+- `GARDEN_URL` — optional (정원 페이지 주소. 없으면 `https://<RAILWAY_PUBLIC_DOMAIN>/garden/`)
 - `CONFIG_FILE` — optional (공지·멤버목록·명령 역할 설정 JSON 경로)
 - `ACTIVITY_FILE`, `TFT_DIGEST_FILE`, `STEAM_DIGEST_FILE`, `SCRIM_FILE` — optional (데이터 파일 경로, `SCRIM_FILE`은 내전 티어·포인트·경기 기록)
 
@@ -198,11 +200,21 @@ Steam 스토어([특가 목록](https://store.steampowered.com/search/?specials=
 |------|------|
 | `/guide` | 명령어 사용법 (분류별 카드, 검색, 빠른 시작, 포인트 계산, 자주 묻는 질문) |
 | `/` | `/guide`로 이동 |
+| `/garden/` | 나무 정원 (디스코드 활동으로 자라는 3D 나무) |
 
 - 페이지 파일: `src/api/static/guide.html` (명령이 바뀌면 이 파일의 `GROUPS` 목록을 함께 고칩니다)
 - `/도움말` 버튼 주소: `GUIDE_URL` → 없으면 Railway가 넣어 주는 `RAILWAY_PUBLIC_DOMAIN` + `/guide`
 - Railway: 서비스 Settings → Networking → **Generate Domain**으로 공개 주소를 만들어야 외부에서 열립니다.
 - 봇 프로필에 링크 걸기: Developer Portal → General Information → **Description**에 `https://<도메인>/guide`를 적으면, 디스코드에서 봇을 클릭했을 때 소개 글의 링크로 보입니다.
+
+### 나무 정원 (`/정원`)
+
+- 멤버가 `/정원`을 입력하면 본인 전용 링크(`/garden/#me=<키>`)를 버튼으로 받습니다. 키는 서버·멤버 ID에 HMAC 서명을 붙인 값이라, 그 멤버 한 명의 기록만 볼 수 있습니다.
+- 페이지는 `GET /api/v1/garden/me`(헤더 `X-Garden-Token`)로 날짜별 기록을 받고, 지금 음성 채널에 있는 시간도 오늘 칸에 더합니다. 1분마다 다시 받아 새 이슬을 띄웁니다.
+- 모은 이슬과 수확 후 고른 씨앗은 `PUT /api/v1/garden/me/state`로 `activity.json`의 `_garden`에 저장합니다 (기기를 바꿔도 이어짐).
+- **정원 꾸미기**: 15×15칸(1칸 = 1m) 바닥에 돌길·꽃밭·바위·덤불·벤치를 놓고 끌어서 옮기거나 돌립니다. 가운데 3×3은 지금 키우는 나무 자리입니다. 누적 경험치(수확 수 × 10,000 + 지금 경험치)에 따라 개수가 늘고 가로등(2,500)·연못(5,000)·울타리(10,000)가 열립니다. 수확한 나무는 트로피 수만큼 정원에 심을 수 있습니다. 배치는 같은 `state`의 `layout`(`[{k, x, z, r}]`, 최대 300개)으로 저장합니다. 주소 끝에 `#edit`를 붙이면 꾸미기 화면이 바로 열립니다.
+- 경험치: 음성 1분 = 1 XP(마이크 끈 시간 0.3배, 하루 240), 채팅 1개 = 2 XP(하루 60개), 출석 30 XP, 연속 출석 하루 +5(최대 +50). 열매나무에서 10,000 XP면 수확해 트로피.
+- 링크 없이 열면 예시 데이터로 보여 줍니다. 나무 모델은 `tools/garden/build_trees.py`(Blender)로 만듭니다.
 
 ## REST API
 

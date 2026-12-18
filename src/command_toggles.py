@@ -29,6 +29,7 @@ MANAGEABLE_COMMANDS: List[Tuple[str, str]] = [
     ("출석조회", "멤버 출석·활동 요약"),
     ("활동통계", "서버 전체 활동 CSV"),
     ("활동현황채널", "오늘 활동 현황판 자동 갱신 채널"),
+    ("정원", "내 나무 정원 링크"),
 ]
 
 PROTECTED_COMMANDS = {"명령설정"}

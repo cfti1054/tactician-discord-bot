@@ -14,6 +14,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
+from garden_link import garden_link
+
 from activity_board import (
     BOARD_DEBOUNCE_SECONDS,
     BOARD_IDLE_REFRESH_SECONDS,
@@ -65,6 +67,8 @@ USER_NAME_KEY = "_user_name"
 # 서버 소속 정보 (API의 in_guild·role_ids로 나감). "_"로 시작해야 날짜 키로 읽히지 않는다.
 IN_GUILD_KEY = "_in_guild"  # 지금 서버에 있으면 true, 나갔으면 false
 ROLE_IDS_KEY = "_role_ids"  # @everyone 제외 역할 ID 문자열 목록, 서버에 없으면 []
+# 나무 정원 진행 상태: {"choices": [소재...], "collected": {"date", "voice", "chat", "attend"}}
+GARDEN_KEY = "_garden"
 
 
 def is_user_id_key(key: str) -> bool:
@@ -199,6 +203,21 @@ class ActivityStore:
             in_guild if isinstance(in_guild, bool) else None,
             [str(r) for r in role_ids] if isinstance(role_ids, list) else [],
         )
+
+    def get_garden(self, guild_id: int, user_id: int) -> dict:
+        """저장된 나무 정원 진행 상태. 없으면 {}."""
+        user_data = self.data.get(str(guild_id), {}).get(str(user_id), {})
+        garden = user_data.get(GARDEN_KEY) if isinstance(user_data, dict) else None
+        return dict(garden) if isinstance(garden, dict) else {}
+
+    async def set_garden(self, guild_id: int, user_id: int, garden: dict) -> bool:
+        """활동 기록이 있는 멤버의 정원 상태를 저장한다. 기록이 없으면 False."""
+        user_data = self.data.get(str(guild_id), {}).get(str(user_id))
+        if not isinstance(user_data, dict):
+            return False
+        user_data[GARDEN_KEY] = garden
+        await self.save()
+        return True
 
     def _day_stats(self, guild_id: int, user_id: int, date_key: str) -> dict:
         guild_key = str(guild_id)
@@ -627,6 +646,25 @@ class ActivityTracker(commands.Cog):
                 live[str(user_id)] = seconds
         return live
 
+    def garden_days(self, guild_id: int, user_id: int, now: Optional[datetime] = None) -> list:
+        """정원용 날짜별 기록 (오래된 날부터). 오늘 칸에는 아직 음성 채널에 있는 시간도 더한다."""
+        now = now or datetime.now(KST)
+        today = today_key(now)
+        daily = self.store.get_user_stats(guild_id, user_id)
+        rows = {
+            date_key: {"date": date_key, **{field: int(day.get(field, 0)) for field in TRACKED_FIELDS}}
+            for date_key, day in daily.items()
+            if isinstance(day, dict)
+        }
+        row = rows.setdefault(today, {"date": today, **{field: 0 for field in TRACKED_FIELDS}})
+        live_voice = self._live_voice_seconds(guild_id, now).get(str(user_id), 0)
+        if live_voice:
+            row["voice_seconds"] += live_voice
+            row["voice_joins"] = max(row["voice_joins"], 1)
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        row["user_voice_mute"] += self._live_mute_seconds(guild_id, now, since).get(str(user_id), 0)
+        return [rows[key] for key in sorted(rows)]
+
     def _name_of(self, guild: discord.Guild):
         def name_of(user_id: str) -> str:
             member = guild.get_member(int(user_id))
@@ -961,6 +999,32 @@ class ActivityTracker(commands.Cog):
         embed.add_field(name="최근 7일", value="\n".join(recent_lines), inline=False)
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="정원", description="내 디스코드 활동으로 자라는 나무 정원 링크를 받습니다.")
+    async def garden(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("❌ 서버에서만 사용할 수 있습니다.", ephemeral=True)
+            return
+        url = garden_link(interaction.guild.id, interaction.user.id)
+        if url is None:
+            await interaction.response.send_message(
+                "❌ 정원 주소를 만들 수 없습니다. 운영자가 `GARDEN_SECRET`(또는 `API_KEY`)과 "
+                "공개 도메인(`GARDEN_URL` 또는 Railway 도메인)을 설정해야 합니다.",
+                ephemeral=True,
+            )
+            return
+        embed = discord.Embed(
+            title="🌳 나의 나무 정원",
+            description=(
+                "음성 채널 접속 시간과 채팅으로 경험치를 모아 나무를 키웁니다.\n"
+                "씨앗 → 새싹 → 잎새 → 가지 → 나무 → 열매나무까지 키우면 트로피를 받아요.\n\n"
+                "-# 이 링크는 본인 전용입니다. 다른 사람에게 보내면 내 활동 기록을 볼 수 있어요."
+            ),
+            color=discord.Color.green(),
+        )
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="내 정원 열기", emoji="🌱", url=url))
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(name="활동통계", description="서버 전체 활동 통계를 CSV로 내보냅니다.")
     @app_commands.default_permissions(manage_guild=True)
