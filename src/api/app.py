@@ -5,6 +5,7 @@ import os
 from discord.ext import commands
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from api.routes import attendance
 from api.schemas import HealthResponse
@@ -49,5 +50,12 @@ def create_app(bot: commands.Bot) -> FastAPI:
             media_type="image/png",
             headers={"Cache-Control": "public, max-age=86400"},
         )
+
+    # 나무 정원 (인증 없음, 공개). 페이지·Blender 모델(GLB)·Draco 디코더를 그대로 내준다.
+    @app.get("/garden", include_in_schema=False)
+    async def garden() -> RedirectResponse:
+        return RedirectResponse(url="/garden/")
+
+    app.mount("/garden", StaticFiles(directory=os.path.join(STATIC_DIR, "garden"), html=True), name="garden")
 
     return app
