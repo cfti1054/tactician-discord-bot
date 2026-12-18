@@ -134,21 +134,21 @@ SPECIES = {
     "citrus": dict(
         name="귤나무",
         bark=("#4a3524", "#8a6a4a"), moss="#5d6b2f",
-        leaf=("#123d1c", "#3d7a2a", "#a3cf4e"), leaf_shape="oval", leaf_len=0.19, leaf_w=0.44,
+        leaf=("#0c3317", "#2c6a24", "#9cc94a"), leaf_shape="oval", leaf_len=0.12, leaf_w=0.46,
         crown="round", trunk_clear=0.36, kids=(10, 5, 4, 3), angle=(55, 44, 40, 38),
         ratio=(0.42, 0.55, 0.5, 0.55), photo=0.10, grav=0.02, r0=0.15, leaf_level=2,
-        leaves_per_m=20, clump_r=0.36, clump_n=26, fruit="orange", fruit_n=70, fruit_r=0.085,
+        leaves_per_m=20, clump_r=0.34, clump_n=40, fruit="orange", fruit_n=90, fruit_r=0.075,
         blossom=("#ffffff", "#fff6d8", "#f2c94c"), blossom_n=90,
         seed=("#e9c27a", "#a8743a"), seed_shape="tear",
     ),
     "apple": dict(
         name="사과나무",
         bark=("#3f3128", "#7c6656"), moss="#66733a",
-        leaf=("#2a5a1f", "#5c9a33", "#b2d65c"), leaf_shape="oval", leaf_len=0.15, leaf_w=0.5,
-        crown="spread", trunk_clear=0.3, kids=(7, 5, 4, 3), angle=(60, 48, 42, 38),
-        ratio=(0.6, 0.55, 0.5, 0.55), photo=0.05, grav=0.05, r0=0.16, leaf_level=2,
-        leaves_per_m=36, clump_r=0.36, clump_n=42, fruit="apple", fruit_n=44, fruit_r=0.065,
-        blossom=("#ffffff", "#ffd6de", "#f2c94c"), blossom_n=40,
+        leaf=("#1d4a1c", "#4f8f2e", "#c2df68"), leaf_shape="oval", leaf_len=0.11, leaf_w=0.5,
+        crown="spread", trunk_clear=0.36, kids=(8, 5, 4, 3), angle=(55, 46, 42, 38),
+        ratio=(0.5, 0.55, 0.5, 0.55), photo=0.05, grav=0.05, r0=0.16, leaf_level=2,
+        leaves_per_m=26, clump_r=0.34, clump_n=54, fruit="apple", fruit_n=70, fruit_r=0.068,
+        blossom=("#ffffff", "#ffd6de", "#f2c94c"), blossom_n=70,
         seed=("#5a3420", "#8a5532"), seed_shape="tear",
     ),
     "cherry": dict(
@@ -208,7 +208,7 @@ def grow(rng, start, direction, length, r0, r1, level, sp, step):
     for i in range(1, n + 1):
         t = i / n
         wob = (wob * 0.6 + Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))) * 0.4)
-        amt = (0.05 if sp["crown"] == "cone" else 0.12) if level == 0 else 0.2
+        amt = (0.05 if sp["crown"] == "cone" else 0.07) if level == 0 else 0.2
         d = (d + wob * amt + UP * sp["photo"] - UP * sp["grav"] * (level > 0) * t).normalized()
         pts.append(pts[-1] + d * seg)
         rads.append(r0 + (r1 - r0) * (t ** 0.8))
@@ -575,6 +575,7 @@ class Tree:
                 cr = radius * rng.uniform(0.75, 1.2) * (0.8 if br.level < top else 1.0)
                 cc = p + (out * 0.5 + UP * 0.35).normalized() * cr * 0.45
                 n = int(per_clump * (cr / radius) ** 2)
+                tint = rng.uniform(-0.18, 0.18)          # 뭉치마다 다른 색
                 for _ in range(n):
                     v = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))
                     v.normalize()
@@ -591,7 +592,7 @@ class Tree:
                         fc = jitter(flower_cols[0], rng, 0.06), flower_cols[1], flower_cols[2]
                         flower(self.flowers, q, nh.normalized(), flower_r * rng.uniform(.8, 1.2), fc, rng)
                     else:
-                        local = depth ** 2 * 0.6 + 0.45 * max(0.0, v.dot(SUN)) + 0.15 * max(0.0, v.z)
+                        local = depth ** 2 * 0.6 + 0.45 * max(0.0, v.dot(SUN)) + 0.15 * max(0.0, v.z) + tint
                         leaf(self.leaves, q - ld * leaf_len * 0.4, ld, nh, leaf_len * rng.uniform(0.8, 1.15),
                              sp["leaf_w"], self.leaf_cols(q, crown, rng, palette, local), shape=sp["leaf_shape"],
                              droop=rng.uniform(0.08, 0.25))
@@ -620,12 +621,12 @@ class Tree:
             out = out.normalized() if out.length > 1e-4 else Vector((1, 0, 0))
             if kind == "orange":
                 ripe = rng.random()
-                body = mix(hexc("#ff7a00"), hexc("#ffab1f"), ripe)
+                body = mix(hexc("#ff6400"), hexc("#ff9c0a"), ripe)
                 if rng.random() < 0.15:
                     body = mix(body, hexc("#b7c24a"), 0.45)
                 fc = p + out * rr * 0.9 + Vector((0, 0, -stem - rr * 0.6))
                 ellipsoid(self.fruit, fc, rr, rr, rr * 0.9,
-                          lambda h, b=body: mix(shade(b, 0.82), mix(b, hexc("#ffd27a"), 0.3), 0.5 + 0.5 * h) if h < 0.93 else hexc("#4a6b1f"),
+                          lambda h, b=body: mix(shade(b, 0.88), mix(b, hexc("#ffc04a"), 0.35), 0.5 + 0.5 * h) if h < 0.93 else hexc("#4a6b1f"),
                           seg=14, rings=9,
                           bump=lambda th, h: 1 + 0.012 * noise.noise(Vector((math.cos(th) * 9, math.sin(th) * 9, h * 9))))
                 tube(self.fruit, [p, fc + Vector((0, 0, rr * 0.85))], [r * 0.07, r * 0.06], 4, lambda t, th, q: stem_col)
@@ -639,7 +640,7 @@ class Tree:
                     c = mix(shade(red, 0.75), red, 0.5 + 0.5 * h)
                     return mix(c, blush, max(0.0, h - 0.55) * 1.4)
 
-                ellipsoid(self.fruit, fc, rr, rr, rr * 0.92, acol, seg=14, rings=9, dimple=0.22,
+                ellipsoid(self.fruit, fc, rr, rr, rr * 0.92, acol, seg=14, rings=10, dimple=0.08,
                           bump=lambda th, h, ph=ph: 1 + 0.05 * math.cos(5 * th + ph) * (1 - abs(h)) - 0.08 * max(0, -h - 0.5))
                 tube(self.fruit, [fc + Vector((0, 0, rr * 0.7)), p], [r * 0.08, r * 0.05], 4, lambda t, th, q: stem_col)
             else:

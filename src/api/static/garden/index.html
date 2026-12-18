@@ -228,7 +228,7 @@ select{font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--
     <li>원점은 밑동 바닥 가운데, 위쪽은 +Y(glTF 내보내기 기본값), 1 = 1m</li>
     <li>기준 높이: 씨앗 0.25 · 새싹 0.4 · 잎새 0.85 · 가지 1.75 · 나무와 열매나무 4</li>
     <li>이름에 <code>leaves</code>나 <code>fruit</code>가 들어간 메시는 바람에 흔들립니다</li>
-    <li>색은 정점 색에 담고, Draco 압축을 켜서 내보내기. 나무 단계는 삼각형 15만 개 이하</li>
+    <li>색은 정점 색에 담고, Draco 압축을 켜서 내보내기. 나무 단계는 삼각형 20만 개 이하</li>
     <li>지금 들어 있는 모델은 <code>tools/garden/build_trees.py</code>로 Blender에서 만들었습니다</li>
    </ul>
    <label id="drop">GLB 파일을 여기로 끌어다 놓거나 눌러서 고르면<br>지금 보이는 단계 자리에 바로 올려 봅니다<input type="file" id="glb" accept=".glb,.gltf"></label>
@@ -642,53 +642,37 @@ function init3D(){
 
  /* 섬 */
  const world=new T.Group();scene.add(world);world.add(glowL);
- const topY=(x,z,Rr)=>{const r=Math.min(1,Math.hypot(x,z)/Rr);return .24*(1-r*r)*(Rr/3.2)+fbm(x*.55+3.1,.7,z*.55-1.7,3)*.14*(Rr/3.2)};
+ // 바닥은 평평한 정사각형 흙 블록. 반지름 Rr 섬과 같은 자리를 차지하도록 한 변을 Rr*1.6으로 둔다
+ const topY=(x,z,Rr)=>.2*(Rr/3.2);
  function island(Rr,o){
-  const g=new T.Group(),rnd=rng(o.seed||7),sc=Rr/3.2;
-  // 윗면
-  const rings=16,segs=110,P=[],Cl=[],I=[],c=new T.Color();
-  const gA=C('#6dbb4d'),gB=C('#b4e06c'),dirt=C('#8a6646'),rimC=C('#5c9a3e'),soil=C('#6b4a33');
-  const colAt=(x,z,edge)=>{const r=Math.hypot(x,z)/Rr,n=fbm(x*1.2,4,z*1.2,2);c.lerpColors(gA,gB,clamp(.5+n*1.3));c.lerp(rimC,smooth(.8,1,r)*.45);if(o.dirt){const d=smooth(.6,.38,Math.hypot(x,z)+n*.12);c.lerp(dirt,d)}if(edge)c.copy(soil);Cl.push(c.r,c.g,c.b)};
-  P.push(0,topY(0,0,Rr),0);colAt(0,0);
-  for(let i=1;i<=rings+1;i++){const edge=i===rings+1,r=Rr*Math.min(1,i/rings);for(let j=0;j<segs;j++){const a=j/segs*Math.PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r;P.push(x,topY(x,z,Rr)-(edge?.16*sc:0),z);colAt(x,z,edge)}}
-  for(let j=0;j<segs;j++)I.push(0,1+(j+1)%segs,1+j);
-  for(let i=1;i<=rings;i++){const b0=1+(i-1)*segs,b1=1+i*segs;for(let j=0;j<segs;j++){const a=b0+j,b=b0+(j+1)%segs,cc=b1+j,d=b1+(j+1)%segs;I.push(a,b,d,a,d,cc)}}
-  const tg=new T.BufferGeometry();tg.setAttribute('position',new T.Float32BufferAttribute(P,3));tg.setAttribute('color',new T.Float32BufferAttribute(Cl,3));tg.setIndex(I);tg.computeVertexNormals();
-  const top=new T.Mesh(tg,new T.MeshStandardMaterial({vertexColors:true,roughness:.92}));top.receiveShadow=true;g.add(top);
-  // 아랫면
-  const prof=[[1.02,-.1],[.97,-.4],[.86,-.82],[.7,-1.3],[.52,-1.8],[.35,-2.24],[.19,-2.64],[.07,-2.94]],us=38,UP=[],UC=[],UI=[];
-  const bands=['#7a5536','#9b6d45','#b88d5e','#9a8a78','#7d7a76','#66625f'].map(C);
-  prof.forEach(([f,y],k)=>{const dep=k/(prof.length-1);for(let j=0;j<us;j++){const a=j/us*Math.PI*2+(k%2)*.04,ca=Math.cos(a),sa=Math.sin(a);const n=fbm(ca*1.8+o.seed,y*.9,sa*1.8,3);const rr=Rr*f*(1+n*.28*Math.min(1,dep*2.2));const yy=y*sc+vnoise(ca*3,y*2+o.seed,sa*3)*.16*dep*sc;UP.push(ca*rr,yy,sa*rr);const t=clamp(dep+n*.25)*(bands.length-1),b=Math.floor(t);c.lerpColors(bands[b],bands[Math.min(b+1,bands.length-1)],t-b);UC.push(c.r,c.g,c.b)}});
-  const tip=UP.length/3;UP.push(0,-3.08*sc,0);c.copy(bands[5]);UC.push(c.r,c.g,c.b);
-  for(let k=0;k<prof.length-1;k++)for(let j=0;j<us;j++){const a=k*us+j,b=k*us+(j+1)%us,cc=(k+1)*us+j,d=(k+1)*us+(j+1)%us;UI.push(a,b,d,a,d,cc)}
-  const lk=(prof.length-1)*us;for(let j=0;j<us;j++)UI.push(lk+j,lk+(j+1)%us,tip);
-  const ug=new T.BufferGeometry();ug.setAttribute('position',new T.Float32BufferAttribute(UP,3));ug.setAttribute('color',new T.Float32BufferAttribute(UC,3));ug.setIndex(UI);ug.computeVertexNormals();
-  const under=new T.Mesh(ug,new T.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}));under.castShadow=o.shadow;g.add(under);
-  // 풀
-  if(o.grass){
-   const bg=new T.ConeGeometry(.032,.28,3,1);bg.translate(0,.14,0);
-   const gm=new T.InstancedMesh(bg,sway(new T.MeshStandardMaterial({roughness:.8}),.8,'pre'),o.grass);
-   const m=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),s=new T.Vector3(),p=new T.Vector3();let n=0;
-   for(let i=0;i<o.grass*3&&n<o.grass;i++){const a=rnd()*Math.PI*2,r=Rr*Math.sqrt(rnd())*.97;const x=Math.cos(a)*r,z=Math.sin(a)*r;if(o.dirt&&Math.hypot(x,z)<.72)continue;
-    e.set((rnd()-.5)*.5,rnd()*3,(rnd()-.5)*.5);q.setFromEuler(e);const k=(.55+rnd()*.8)*sc;s.set(k,k*(.8+rnd()*.6),k);p.set(x,topY(x,z,Rr)-.02,z);m.compose(p,q,s);gm.setMatrixAt(n,m);c.lerpColors(gA,gB,rnd()).multiplyScalar(.85+rnd()*.3);gm.setColorAt(n,c);n++}
-   gm.count=n;gm.receiveShadow=true;g.add(gm);
-   // 꽃
-   const fN=Math.round(o.grass/22),fg=new T.IcosahedronGeometry(.045,1),fm=new T.InstancedMesh(fg,sway(new T.MeshStandardMaterial({roughness:.5}),.8,'pre'),fN);
-   const fc=['#ffffff','#ffd84d','#ff9fc0','#c9b6ff','#ffffff'].map(C);
-   for(let i=0;i<fN;i++){const a=rnd()*Math.PI*2,r=Rr*(.35+.6*Math.sqrt(rnd()));const x=Math.cos(a)*r,z=Math.sin(a)*r;if(o.dirt&&Math.hypot(x,z)<.8){i--;continue}const k=(.7+rnd()*.6)*sc;m.compose(p.set(x,topY(x,z,Rr)+.2*sc,z),q.identity(),s.set(k,k,k));fm.setMatrixAt(i,m);fm.setColorAt(i,fc[i%fc.length])}
-   g.add(fm);
-  }
+  const g=new T.Group(),rnd=rng(o.seed||7),sc=Rr/3.2,h=Rr*.8,top=topY(0,0,Rr),c=new T.Color();
+  // 윗면: 흙. 가운데 나무 자리는 조금 더 짙게
+  const soilA=C('#8a6646'),soilB=C('#a7825a'),dark=C('#5f4130'),edgeC=C('#b8936a');
+  const tg=new T.PlaneGeometry(h*2,h*2,48,48);tg.rotateX(-Math.PI/2);
+  const tp=tg.attributes.position,TC=[];
+  for(let i=0;i<tp.count;i++){const x=tp.getX(i),z=tp.getZ(i),n=fbm(x*1.3+o.seed,2,z*1.3,3);
+   tp.setY(i,top+n*.012);c.lerpColors(soilA,soilB,clamp(.5+n*1.6));
+   if(o.dirt)c.lerp(dark,smooth(.95,.45,Math.hypot(x,z)+n*.15)*.7);
+   c.lerp(edgeC,smooth(.9,1,Math.max(Math.abs(x),Math.abs(z))/h)*.6);TC.push(c.r,c.g,c.b)}
+  tg.setAttribute('color',new T.Float32BufferAttribute(TC,3));tg.computeVertexNormals();
+  const tm=new T.Mesh(tg,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));tm.receiveShadow=true;g.add(tm);
+  // 옆면: 흙 지층
+  const D=1.5*sc,bg=new T.BoxGeometry(h*2,D,h*2,24,12,24);bg.translate(0,top-.004-D/2,0);
+  const bands=['#5e4029','#7a5536','#9b6d45','#b88d5e','#9a8a78','#7d7a76'].map(C),bp=bg.attributes.position,BC=[];
+  for(let i=0;i<bp.count;i++){const x=bp.getX(i),y=bp.getY(i),z=bp.getZ(i),side=Math.max(Math.abs(x),Math.abs(z))>h-1e-3;
+   const n=fbm(x*1.6+o.seed,y*2.2,z*1.6,3),dep=clamp((top-y)/D);
+   if(side&&y<top-.05)bp.setY(i,y+n*.05*sc);
+   const t=clamp(dep+n*.18)*(bands.length-1),k=Math.floor(t);c.lerpColors(bands[k],bands[Math.min(k+1,bands.length-1)],t-k);BC.push(c.r,c.g,c.b)}
+  bg.setAttribute('color',new T.Float32BufferAttribute(BC,3));bg.computeVertexNormals();
+  const body=new T.Mesh(bg,new T.MeshStandardMaterial({vertexColors:true,roughness:1}));body.castShadow=o.shadow;body.receiveShadow=true;g.add(body);
   // 바위
   const rockG=new T.DodecahedronGeometry(1,0),rp=rockG.attributes.position;for(let i=0;i<rp.count;i++){const v=new T.Vector3().fromBufferAttribute(rp,i);v.multiplyScalar(1+fbm(v.x*2,v.y*2,v.z*2,2)*.35);rp.setXYZ(i,v.x,v.y,v.z)}rockG.computeVertexNormals();
   const rockM=new T.MeshStandardMaterial({color:'#a4a9a6',roughness:.95,flatShading:true});
-  for(let i=0;i<(o.rocks||0);i++){const a=rnd()*Math.PI*2,r=Rr*(.72+rnd()*.24),x=Math.cos(a)*r,z=Math.sin(a)*r,k=(.1+rnd()*.2)*sc;const rk=new T.Mesh(rockG,rockM);rk.scale.set(k*1.3,k,k*1.1);rk.rotation.set(rnd()*3,rnd()*3,rnd()*3);rk.position.set(x,topY(x,z,Rr)+k*.3,z);rk.castShadow=o.shadow;rk.receiveShadow=true;g.add(rk)}
+  for(let i=0;i<(o.rocks||0);i++){const a=rnd()*Math.PI*2,r=h*(.62+rnd()*.3),x=clamp(Math.cos(a)*r*1.2,-h*.9,h*.9),z=clamp(Math.sin(a)*r*1.2,-h*.9,h*.9),k=(.1+rnd()*.2)*sc;const rk=new T.Mesh(rockG,rockM);rk.scale.set(k*1.3,k,k*1.1);rk.rotation.set(rnd()*3,rnd()*3,rnd()*3);rk.position.set(x,topY(x,z,Rr)+k*.3,z);rk.castShadow=o.shadow;rk.receiveShadow=true;g.add(rk)}
   // 버섯
   if(o.mush){const stemG=new T.CylinderGeometry(.018,.026,.1,8);stemG.translate(0,.05,0);const capG=new T.SphereGeometry(.065,16,8,0,Math.PI*2,0,Math.PI/2);capG.scale(1,.75,1);
    const sM=new T.MeshStandardMaterial({color:'#f3e6cf',roughness:.7}),cM=new T.MeshStandardMaterial({color:'#e0574f',roughness:.45});
-   for(let i=0;i<o.mush;i++){const a=2.2+i*.35+rnd()*.2,r=Rr*(.8+rnd()*.1),x=Math.cos(a)*r,z=Math.sin(a)*r,k=.8+rnd()*.7,y=topY(x,z,Rr)-.01;const s1=new T.Mesh(stemG,sM),c1=new T.Mesh(capG,cM);s1.scale.setScalar(k);c1.scale.setScalar(k);s1.position.set(x,y,z);c1.position.set(x,y+.095*k,z);c1.castShadow=s1.castShadow=true;g.add(s1,c1)}}
-  // 뿌리
-  const rootM=new T.MeshStandardMaterial({color:'#6b4a33',roughness:1});
-  for(let i=0;i<(o.roots||0);i++){const a=rnd()*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a),r0=Rr*.82,y0=-.8*sc;const pts=[V(ca*r0,y0,sa*r0),V(ca*(r0+.12),y0-.35*sc,sa*(r0+.12)),V(ca*(r0+.02),y0-.75*sc,sa*(r0+.02)+.1),V(ca*(r0+.15),y0-(1+rnd()*.5)*sc,sa*(r0+.15))];g.add(new T.Mesh(tube(pts,t=>.05*sc*(1-t)+.006,6,(cc)=>cc.set('#6b4a33')),rootM))}
+   for(let i=0;i<o.mush;i++){const a=2.2+i*.35+rnd()*.2,r=h*(.82+rnd()*.08),x=Math.cos(a)*r,z=Math.sin(a)*r,k=.8+rnd()*.7,y=topY(x,z,Rr)-.01;const s1=new T.Mesh(stemG,sM),c1=new T.Mesh(capG,cM);s1.scale.setScalar(k);c1.scale.setScalar(k);s1.position.set(x,y,z);c1.position.set(x,y+.095*k,z);c1.castShadow=s1.castShadow=true;g.add(s1,c1)}}
   return g;
  }
 
@@ -1115,6 +1099,9 @@ function start(data){
   if(!window.THREE||!THREE.OrbitControls)throw new Error('three');
   $('loadmsg').textContent='나무를 심고 있어요';
   three=init3D();three.start();$('loading').remove();
+  // 주소 끝 #apple 또는 #apple-6 으로 소재·단계를 바로 미리 본다
+  const fromHash=()=>{const m=/^#([a-z]+)(?:-([1-6]))?$/.exec(location.hash);if(m&&SP[m[1]])setView({species:m[1],stage:m[2]?+m[2]-1:G.stage})};
+  fromHash();addEventListener('hashchange',fromHash);
  }catch(e){console.error(e);$('loading').innerHTML='<b>3D를 불러오지 못했어요</b><span>브라우저의 WebGL 설정을 확인해 주세요. 경험치와 트로피 정보는 그대로 볼 수 있어요.</span>'}
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
