@@ -41,6 +41,12 @@ class TokenTest(unittest.TestCase):
         with patch.dict(os.environ, {"GARDEN_SECRET": "s3"}):
             self.assertEqual(garden_link.read_token(url.split("#me=")[1]), (GUILD, USER))
 
+    def test_link_needs_garden_url(self) -> None:
+        # 봇 서비스의 공개 도메인은 정원 주소가 아니므로 쓰지 않는다
+        env = {"GARDEN_SECRET": "s3", "GARDEN_URL": "", "RAILWAY_PUBLIC_DOMAIN": "bot.example"}
+        with patch.dict(os.environ, env):
+            self.assertIsNone(garden_link.garden_link(GUILD, USER))
+
 
 class GardenApiTest(unittest.TestCase):
     def setUp(self) -> None:

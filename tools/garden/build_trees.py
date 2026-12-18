@@ -3,7 +3,7 @@
 Blender 안에서 실행한다 (Scripting 탭 또는 blender --background --python).
 소재 4종 × 6단계 나무를 만들어 GLB로 내보낸다.
 
-    blender --background --python tools/garden/build_trees.py -- --out src/api/static/garden/models
+    blender --background --python tools/garden/build_trees.py -- --out garden/static/models
     blender --background --python tools/garden/build_trees.py -- --species citrus --stages 5 6
 
 규격 (정원 페이지가 기대하는 것)
@@ -940,7 +940,7 @@ def _cli():
                 i += 1
         else:
             i += 1
-    for s, st, tris in build_all(out or os.path.join(os.getcwd(), "src/api/static/garden/models"), species, stages,
+    for s, st, tris in build_all(out or os.path.join(os.getcwd(), "garden/static/models"), species, stages,
                                  draco=draco):
         print(f"{s} stage{st}: {tris:,} tris")
 

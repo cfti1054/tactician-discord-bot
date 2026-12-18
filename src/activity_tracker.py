@@ -1009,7 +1009,7 @@ class ActivityTracker(commands.Cog):
         if url is None:
             await interaction.response.send_message(
                 "❌ 정원 주소를 만들 수 없습니다. 운영자가 `GARDEN_SECRET`(또는 `API_KEY`)과 "
-                "공개 도메인(`GARDEN_URL` 또는 Railway 도메인)을 설정해야 합니다.",
+                "정원 서비스 주소(`GARDEN_URL`)를 설정해야 합니다.",
                 ephemeral=True,
             )
             return

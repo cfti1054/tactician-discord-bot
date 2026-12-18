@@ -5,7 +5,6 @@ import os
 from discord.ext import commands
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 
 from api.routes import attendance, garden as garden_routes
 from api.schemas import HealthResponse
@@ -52,11 +51,5 @@ def create_app(bot: commands.Bot) -> FastAPI:
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
-    # 나무 정원 (인증 없음, 공개). 페이지·Blender 모델(GLB)·Draco 디코더를 그대로 내준다.
-    @app.get("/garden", include_in_schema=False)
-    async def garden() -> RedirectResponse:
-        return RedirectResponse(url="/garden/")
-
-    app.mount("/garden", StaticFiles(directory=os.path.join(STATIC_DIR, "garden"), html=True), name="garden")
-
+    # 나무 정원 페이지는 별도 서비스(garden/)가 내주고, 여기서는 /api/v1/garden 데이터만 맡는다.
     return app

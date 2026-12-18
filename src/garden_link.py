@@ -48,14 +48,9 @@ def read_token(token: str, secret: Optional[str] = None) -> Optional[Tuple[int, 
 
 
 def garden_base_url() -> Optional[str]:
-    """정원 페이지 주소. GARDEN_URL 우선, 없으면 Railway 공개 도메인 + /garden/."""
-    explicit = os.getenv("GARDEN_URL", "").strip()
-    if explicit:
-        return explicit
-    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
-    if domain:
-        return f"https://{domain}/garden/"
-    return None
+    """정원 페이지 주소 (별도 정원 서비스의 공개 주소, 예: https://garden-xxx.up.railway.app/).
+    봇 서비스의 RAILWAY_PUBLIC_DOMAIN은 정원 주소가 아니므로 GARDEN_URL을 꼭 넣어야 한다."""
+    return os.getenv("GARDEN_URL", "").strip() or None
 
 
 def garden_link(guild_id: int, user_id: int) -> Optional[str]:
