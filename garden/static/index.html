@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>나의 나무 정원</title>
-<meta name="claude:search" content="디스코드 음성 채널 접속 시간과 채팅 활동을 경험치로 바꿔 3D 나무를 키우는 성장형 게임 데모입니다. 하늘에 떠 있는 섬 위에서 씨앗, 새싹, 잎새, 가지, 나무, 열매나무 6단계로 자라고, 활동으로 생긴 빛나는 이슬을 눌러 모읍니다. 열매나무까지 키운 소재는 명예의 전당에 트로피로 남습니다. 방치형 힐링 게임, 다마고치식 육성, 게이미피케이션 대시보드와 닮았습니다.">
+<title>나의 마법 나무 정원</title>
+<meta name="claude:search" content="디스코드 음성 채널 접속 시간과 채팅 활동을 경험치로 바꿔 3D 나무를 키우는 성장형 정원입니다. 하늘에 떠 있는 섬 위 타일 땅에 나무가 자라고, 봄·여름·가을·겨울 계절에 따라 잎 색과 땅 색, 떨어지는 꽃잎·낙엽·눈이 바뀝니다. 나무를 누르면 땅의 타일이 물결치며 반짝여요.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
@@ -38,7 +38,7 @@ p{margin:0}
 .sub{color:var(--muted);font-size:14px}
 .tag{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;background:var(--soft);color:var(--leaf);font-weight:700}
 
-#hud{position:absolute;top:max(16px,env(safe-area-inset-top));left:16px;right:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
+#hud{position:absolute;top:max(16px,env(safe-area-inset-top));left:16px;right:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;gap:10px;pointer-events:none}
 #hud>*{pointer-events:auto}
 .who{width:min(380px,100%);padding:14px 18px 16px}
 .who .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -75,7 +75,7 @@ p{margin:0}
 #track button:hover{background:var(--soft)}
 
 #panel{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column-reverse}
-#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--card);box-shadow:var(--shadow);padding:4px 8px max(4px,env(safe-area-inset-bottom))}
+#tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--card);box-shadow:var(--shadow);padding:4px 8px max(4px,env(safe-area-inset-bottom))}
 #tabs button{border:0;background:none;min-height:52px;border-radius:14px;font-size:14px;color:var(--muted);font-weight:500}
 #tabs button[aria-selected=true]{color:var(--ink);font-weight:700;background:var(--soft)}
 #sheet{background:var(--card);border-radius:22px 22px 0 0;max-height:62vh;overflow:auto;padding:20px 18px 24px;box-shadow:var(--shadow);display:none}
@@ -162,58 +162,27 @@ select{font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--
 #modal .grid2 small{font-size:13px;color:var(--muted)}
 #loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;color:var(--muted);font-size:15px}
 #loading b{display:block;font-family:Jua,sans-serif;font-weight:400;font-size:24px;color:var(--ink)}
-/* 정원 꾸미기 */
-#collect,#camBtn,.btn,.item,#editDone,#selBar button{transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
-#collect:active,#camBtn:active,.btn:active,.item:active,#editDone:active,#selBar button:active{transform:scale(.94)}
-#editBtn{position:relative;display:flex;align-items:center;gap:8px;border:0;padding:8px 22px 8px 12px;min-height:54px;border-radius:99px;background:linear-gradient(180deg,#86d85f,#3f9a2e);color:#fff;font-family:Jua,sans-serif;font-size:20px;box-shadow:0 5px 0 #2d7420,0 10px 24px rgba(30,90,20,.3);transition:transform .12s,box-shadow .12s;text-shadow:0 1px 0 rgba(0,0,0,.18)}
-#editBtn:hover{transform:translateY(-2px)}
-#editBtn:active{transform:translateY(4px);box-shadow:0 1px 0 #2d7420,0 4px 10px rgba(30,90,20,.3)}
-#editBtn svg{width:34px;height:34px;flex:none}
-#editBadge{position:absolute;top:-8px;right:-6px;background:var(--accent);color:#fff;font-family:"Noto Sans KR",sans-serif;font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px;box-shadow:0 2px 6px rgba(0,0,0,.2);animation:nudge 1.6s ease-in-out infinite;text-shadow:none}
-#editBadge[hidden]{display:none}
-@keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-body.editing #hud,body.editing #track,body.editing #panel,body.editing #pv{display:none}
-#editBar{position:absolute;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 8px 8px 22px;border-radius:99px;background:var(--card);box-shadow:var(--shadow);width:max-content;max-width:calc(100% - 32px)}
-#editBar b{font-family:Jua,sans-serif;font-size:21px;font-weight:400;white-space:nowrap}
-#editHint{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#editDone{border:0;border-radius:99px;background:var(--leaf);color:#fff;font-weight:700;min-height:46px;padding:0 22px;flex:none}
-#tray{position:absolute;left:0;right:0;bottom:0;padding:12px 12px max(12px,env(safe-area-inset-bottom));display:flex;gap:10px;overflow-x:auto;background:var(--card);box-shadow:var(--shadow);border-radius:24px 24px 0 0;scrollbar-width:thin}
-#editBar[hidden],#tray[hidden],#selBar[hidden]{display:none}
-.item{flex:0 0 auto;width:92px;border:0;border-radius:18px;background:var(--soft);padding:10px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
-.item svg{width:50px;height:50px}
-.item span{font-size:14px;font-weight:700;white-space:nowrap}
-.item small{font-size:12px;color:var(--muted);white-space:nowrap}
-.item i{position:absolute;top:5px;right:6px;font-style:normal;min-width:24px;height:22px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
-.item.tree i{background:var(--accent);color:#fff}
-.item[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--leaf);background:color-mix(in srgb,var(--leaf) 20%,var(--soft));transform:translateY(-5px)}
-.item.empty{opacity:.5}
-.item.lock{opacity:.6}
-.item.lock svg{filter:grayscale(1) opacity(.6)}
-#selBar{position:absolute;transform:translate(-50%,-100%);display:flex;gap:6px;padding:6px;border-radius:99px;background:var(--ink);box-shadow:var(--shadow);white-space:nowrap}
-#selBar button{border:0;border-radius:99px;background:var(--bg);color:var(--ink);min-height:42px;padding:0 16px;font-weight:700;font-size:14px}
-#selBar b{color:var(--bg);font-size:14px;align-self:center;padding:0 6px 0 10px}
-@media (min-width:900px){#tray{left:50%;right:auto;transform:translateX(-50%);bottom:16px;border-radius:26px;max-width:calc(100% - 32px)}}
-@media (max-width:560px){#editHint{display:none}#editBtn{font-size:18px;min-height:50px}}
-@media (prefers-reduced-motion:reduce){.fx{animation:none;opacity:0}.bar i,#toast{transition:none}#editBadge{animation:none}}
+/* 버튼 눌림 */
+#collect,#camBtn,.btn,.season button{transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
+#collect:active,#camBtn:active,.btn:active,.season button:active{transform:scale(.94)}
+.season{display:flex;gap:4px;padding:4px;border-radius:99px;background:var(--card);box-shadow:var(--shadow)}
+.season button{border:0;border-radius:99px;min-height:40px;min-width:48px;padding:0 12px;background:transparent;font-weight:700;font-size:15px}
+.season button[aria-pressed=true]{background:var(--leaf);color:#fff}
+#tapHint{font-size:13px;color:var(--muted);background:var(--card);border-radius:99px;padding:4px 12px;box-shadow:var(--shadow)}
+@media (max-width:560px){#tapHint{display:none}}
+@media (prefers-reduced-motion:reduce){.fx{animation:none;opacity:0}.bar i,#toast{transition:none}}
 </style>
 </head>
 <body>
 <div id="app">
-<canvas id="cv" tabindex="-1" aria-label="3D 나무 정원. 드래그로 돌려 보고, 빛나는 이슬을 눌러 모읍니다. 정원 꾸미기에서 소품과 완성한 나무를 놓을 수 있어요."></canvas>
+<canvas id="cv" tabindex="-1" aria-label="3D 나무 정원. 드래그로 돌려 봅니다. 나무를 누르면 땅의 타일이 물결쳐요."></canvas>
 <div id="loading"><b>정원을 준비하는 중</b><span id="loadmsg">3D 엔진을 불러오고 있어요</span></div>
 
 <header id="hud">
- <div class="card who">
-  <div class="row"><span class="tag" id="srcTag">예시 데이터</span><span class="src" id="srcLine">Tactician 봇 활동 기록 기준</span></div>
-  <h1 id="spName">벚나무</h1>
-  <p id="spStage"></p>
-  <div class="bar" role="progressbar" aria-label="다음 단계까지 경험치" id="xpBar"><i id="xpFill"></i></div>
-  <p class="xpline" id="xpLine"></p>
- </div>
  <div class="acts">
- <button id="editBtn" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.22)"/><path d="M12 35h24" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><path d="M17 34V24M31 34V22" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="17" cy="20" r="5" fill="#ffd23f"/><circle cx="17" cy="20" r="2" fill="#fff"/><path d="M31 23c-5 0-8-4-7-9 5 0 8 4 7 9zM31 23c4-1 7-4 6-8-4 0-6 4-6 8z" fill="#fff"/></svg><span>정원 꾸미기</span><span id="editBadge" hidden></span></button>
- <button id="collect" type="button"><span class="orbs"><i style="background:var(--voice)"></i><i style="background:var(--chat)"></i><i style="background:var(--attend)"></i></span><span>이슬 <b id="orbN">0</b>개 모으기</span></button>
+ <div class="season" role="group" aria-label="계절" id="season"><button type="button" data-season="spring">봄</button><button type="button" data-season="summer">여름</button><button type="button" data-season="autumn">가을</button><button type="button" data-season="winter">겨울</button></div>
  <button id="camBtn" type="button" aria-pressed="false">내 나무 크게 보기</button>
+ <span id="tapHint">나무를 눌러 보세요</span>
  </div>
 </header>
 
@@ -225,8 +194,6 @@ body.editing #hud,body.editing #track,body.editing #panel,body.editing #pv{displ
  <div id="tabs" role="tablist">
   <button role="tab" id="t-today" aria-selected="true" data-sec="today">오늘</button>
   <button role="tab" id="t-hall" aria-selected="false" data-sec="hall">명예의 전당</button>
-  <button role="tab" id="t-rules" aria-selected="false" data-sec="rules">성장 규칙</button>
-  <button role="tab" id="t-demo" aria-selected="false" data-sec="demo">데모</button>
  </div>
  <div id="sheet">
   <button class="close" id="sheetClose" type="button" aria-label="닫기">닫기</button>
@@ -246,69 +213,15 @@ body.editing #hud,body.editing #track,body.editing #panel,body.editing #pv{displ
    <h2>명예의 전당</h2>
    <p class="sub" id="hallSub"></p>
    <div class="trophies" id="trophies"></div>
-   <p class="note">완성한 나무는 <b>정원 꾸미기</b>에서 정원 원하는 자리에 심을 수 있어요. 같은 소재를 다시 키우면 한 그루씩 늘어납니다. 소품은 누적 경험치가 쌓일수록 더 열려요.</p>
+   <p class="note">같은 소재를 다시 키우면 트로피가 하나씩 늘어납니다.</p>
   </section>
 
-  <section class="sec" id="s-rules" hidden>
-   <h2>성장 규칙</h2>
-   <p class="sub">경험치는 봇이 매일 쌓는 활동 기록에서 계산합니다. 같은 기록이면 서버에서 계산해도 같은 값이 나옵니다.</p>
-   <h3>단계별 누적 경험치</h3>
-   <div class="steps" id="steps"></div>
-   <h3>경험치 얻는 법</h3>
-   <ul class="rules">
-    <li>음성 채널 <b>1분 = 1 XP</b>. 마이크를 끈 시간은 0.3배, 하루 <b>240 XP</b>까지</li>
-    <li>채팅과 음성 채널 채팅 <b>1개 = 2 XP</b>, 하루 <b>60개</b>까지</li>
-    <li>하루에 활동이 한 번이라도 있으면 출석 <b>30 XP</b></li>
-    <li>연속 출석 하루마다 <b>+5 XP</b>, 최대 <b>+50 XP</b></li>
-    <li>입장 횟수는 들락날락으로 부풀릴 수 있어 경험치에 넣지 않습니다</li>
-    <li>열매나무에서 <b>10,000 XP</b>가 되면 수확해 트로피를 받고 새 씨앗을 고릅니다</li>
-   </ul>
-   <h3>Blender 모델 교체 규격</h3>
-   <ul class="rules">
-    <li>파일 이름 <code>models/소재/stage1.glb</code> ~ <code>stage6.glb</code>. 소재 이름은 <code>apple</code> <code>cherry</code> <code>citrus</code> <code>ginkgo</code></li>
-    <li>원점은 밑동 바닥 가운데, 위쪽은 +Y(glTF 내보내기 기본값), 1 = 1m</li>
-    <li>기준 높이: 씨앗 0.25 · 새싹 0.4 · 잎새 0.85 · 가지 1.75 · 나무와 열매나무 4</li>
-    <li>이름에 <code>leaves</code>나 <code>fruit</code>가 들어간 메시는 바람에 흔들립니다</li>
-    <li>색은 정점 색에 담고, Draco 압축을 켜서 내보내기. 나무 단계는 삼각형 20만 개 이하</li>
-    <li>지금 들어 있는 모델은 <code>tools/garden/build_trees.py</code>로 Blender에서 만들었습니다</li>
-   </ul>
-   <label id="drop">GLB 파일을 여기로 끌어다 놓거나 눌러서 고르면<br>지금 보이는 단계 자리에 바로 올려 봅니다<input type="file" id="glb" accept=".glb,.gltf"></label>
-   <label class="note" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="fit" checked> 기준 높이에 맞춰 크기 조절</label>
-   <p class="err" id="glbMsg"></p>
-   <button class="btn" id="glbClear" type="button" hidden>올린 모델 지우기</button>
-  </section>
 
-  <section class="sec" id="s-demo" hidden>
-   <h2>데모 조작</h2>
-   <p class="sub" id="demoNote">봇 대신 오늘 기록을 바꿔 봅니다. 늘어난 경험치는 이슬로 나타나요.</p>
-   <div class="grid2" id="demoCtl">
-    <button class="btn" id="addVoice" type="button">음성 +30분</button>
-    <button class="btn" id="addChat" type="button">채팅 +10개</button>
-    <button class="btn" id="nextDay" type="button">하루 넘기기</button>
-    <button class="btn" id="addXp" type="button">경험치 +1,000</button>
-   </div>
-   <h3>단계 미리보기</h3>
-   <div class="chips" id="pvSpecies"></div>
-   <div class="chips" id="pvStages"></div>
-   <details id="pasteBox">
-    <summary>내 활동 기록으로 키워 보기</summary>
-    <p class="note">봇 API 응답(JSON)을 그대로 붙여 넣으면 처음부터 다시 계산합니다. 멤버 상세, 출결 리포트, 일별 배열 모두 됩니다.</p>
-    <pre id="curl"></pre>
-    <button class="btn" id="copyCurl" type="button" style="margin-top:8px">명령 복사</button>
-    <textarea id="paste" placeholder='{"user_name": "...", "daily": [{"date": "2026-12-01", "voice_seconds": 3600, "messages": 12}]}'></textarea>
-    <select id="pasteMember" hidden aria-label="멤버 고르기"></select>
-    <p class="err" id="pasteErr"></p>
-    <div class="grid2"><button class="btn main" id="pasteGo" type="button">이 기록으로 키우기</button><button class="btn" id="reset" type="button">예시로 되돌리기</button></div>
-   </details>
-  </section>
  </div>
 </aside>
 
 <div id="labels"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="editBar" hidden><b>정원 꾸미기</b><span id="editHint">아래에서 소품을 고르고 빈 칸을 눌러 놓아요</span><button id="editDone" type="button">완료</button></div>
-<div id="selBar" hidden><b id="selName"></b><button id="selRot" type="button">회전</button><button id="selStore" type="button">보관함으로</button></div>
-<div id="tray" hidden role="toolbar" aria-label="정원 소품"></div>
 <div id="modal" hidden><div class="card" id="modalCard"></div></div>
 </div>
 
@@ -427,7 +340,7 @@ function compute(){
  if(!today){const d={date:todayKey};today={d,x:dayXP(d,0),streak:0}}
  const c=state.collected,x=today.x;
  const full={voice:x.voice,chat:x.chat,attend:x.attend+x.bonus};
- const got={voice:Math.min(c.voice,full.voice),chat:Math.min(c.chat,full.chat),attend:Math.min(c.attend,full.attend)};
+ void c;const got={...full}; // 이슬 모으기가 없으니 오늘 경험치도 바로 나무에 쌓는다
  add(got.voice+got.chat+got.attend+(state.extra||0),todayKey);
  const pending={voice:full.voice-got.voice,chat:full.chat-got.chat,attend:full.attend-got.attend};
  const recent=[...hist.slice(-13).map(h=>h.xp),x.total];
@@ -440,7 +353,7 @@ function compute(){
 let state;
 function defaultState(){return {v:1,days:sampleDays(),collected:{voice:0,chat:0,attend:0},extra:0,choices:[],sample:true,user:'예시 멤버'}}
 let G=null,view=null,custom=null;
-const snap=()=>{if(state&&state.live){queueSave();return}try{window.claude?.hot?.snapshot?.(()=>state)}catch(e){}try{if(state&&state.layout)localStorage.setItem('garden.layout',JSON.stringify(state.layout))}catch(e){void e}};
+const snap=()=>{if(state&&state.live){queueSave();return}try{window.claude?.hot?.snapshot?.(()=>state)}catch(e){}};
 
 /* ---------------- 디스코드 실시간 연결 ----------------
    /정원 명령이 준 링크(#me=키)로 들어오면 봇 API에서 내 날짜별 기록을 받아 키운다.
@@ -514,18 +427,6 @@ function renderTrack(){
 }
 function renderHUD(){
  const sp=SP[G.species],st=STAGES[G.stage],nx=STAGES[G.stage+1];
- $('srcTag').textContent=state.sample?'예시 데이터':'내 기록';
- $('srcLine').textContent=state.sample?(LIVE.err||'디스코드에서 /정원을 입력하면 내 나무가 열려요'):`${state.user}${state.live?' · 디스코드 실시간':''} · ${kDate(G.todayKey)} 기준`;
- $('spName').textContent=sp.name;
- const age=diffDays(G.planted,G.todayKey)+1;
- $('spStage').innerHTML=`<b>${G.stage+1}단계 ${st.name}</b> · 심은 지 ${age}일${G.trophies.length?` · 트로피 ${G.trophies.length}개`:''}`;
- const lo=st.min,hi=nx?nx.min:HARVEST,pct=clamp((G.xp-lo)/(hi-lo))*100;
- $('xpFill').style.width=pct+'%';
- $('xpBar').setAttribute('aria-valuenow',Math.round(pct));
- const left=hi-G.xp,eta=G.avg>0?Math.ceil(left/G.avg):null;
- $('xpLine').innerHTML=`<b>${fmt(G.xp)}</b> / ${fmt(hi)} XP · ${nx?`${nx.name}까지`:'수확까지'} ${fmt(left)}${eta?` · 약 ${eta}일`:''}`;
- const n=orbList().length;
- $('orbN').textContent=n;$('collect').disabled=!n;
  if(view){$('pv').hidden=false;$('pvText').textContent=`미리보기 · ${SP[view.species].name} ${STAGES[view.stage].name}`}else $('pv').hidden=true;
 }
 function renderToday(){
@@ -539,8 +440,7 @@ function renderToday(){
  ];
  $('breakdown').innerHTML=rows.map(r=>`<div class="xr"><span class="dot" style="background:${SRC[r.k].color}"></span><span class="lab">${r.lab}<small>${esc(r.det)}</small></span><span class="pts">+${fmt(r.v)}</span><span class="cap" title="하루 상한 ${r.cap} XP"><i style="width:${clamp(r.v/r.cap)*100}%;background:${SRC[r.k].color}"></i></span></div>`).join('');
  $('todayTotal').textContent='+'+fmt(x.total);
- const p=G.pending,pend=p.voice+p.chat+p.attend;
- $('todayNote').textContent=pend?`이 중 ${fmt(pend)} XP가 이슬로 떠 있어요. 정원에서 눌러 모으세요. 막대는 하루 상한까지 얼마나 찼는지예요.`:'오늘 생긴 이슬을 모두 모았어요. 막대는 하루 상한까지 얼마나 찼는지예요.';
+ $('todayNote').textContent='막대는 하루 상한까지 얼마나 찼는지예요.';
  const days=[...Array(14)].map((_,i)=>addDays(G.todayKey,i-13));
  const vals=days.map(d=>G.byDate[d]||0),mx=Math.max(300,...vals);
  $('spark').innerHTML=days.map((d,i)=>`<div title="${kDate(d)} ${fmt(vals[i])} XP"><i class="${i===13?'today':vals[i]?'':'off'}" style="height:${Math.max(3,vals[i]/mx*72)}px"></i><span>${Number(d.slice(8))}</span></div>`).join('');
@@ -557,18 +457,7 @@ function renderHall(){
   return `<div class="tro lock">${trophySVG(sp)}<b>${sp.name}</b><p>아직 심지 않음</p></div>`;
  }).join('');
 }
-function renderRules(){
- $('steps').innerHTML=STAGES.map((s,i)=>{const nx=STAGES[i+1]?STAGES[i+1].min:HARVEST;return `<div class="st"><b>${s.name}</b><span class="w"><i style="left:${s.min/HARVEST*100}%;width:${(nx-s.min)/HARVEST*100}%"></i></span><span>${fmt(s.min)}</span></div>`}).join('')+`<div class="st"><b>수확</b><span class="w"><i style="left:99%;width:1%;background:var(--accent)"></i></span><span>${fmt(HARVEST)}</span></div>`;
-}
-function renderDemo(){
- const vs=view?view.species:G.species,vst=view?view.stage:G.stage;
- $('pvSpecies').innerHTML=SPECIES.map(s=>`<button type="button" data-sp="${s.id}" aria-pressed="${s.id===vs}">${s.name}</button>`).join('');
- $('pvStages').innerHTML=STAGES.map((s,i)=>`<button type="button" data-st="${i}" aria-pressed="${i===vst}">${s.name}</button>`).join('');
- const from=addDays(G.todayKey,-120);
- $('curl').textContent=`curl -H "Authorization: Bearer $API_KEY" \\\n  "$API_HOST/api/v1/guilds/$GUILD_ID/members/$USER_ID?from=${from}&to=${G.todayKey}"`;
-}
-function renderAll(){renderHUD();renderTrack();renderToday();renderHall();renderRules();renderDemo();renderTray();
- const live=!!state.live;$('demoCtl').hidden=live;$('pasteBox').hidden=live;$('demoNote').hidden=live;$('t-demo').textContent=live?'미리보기':'데모'}
+function renderAll(){renderHUD();renderTrack();renderToday();renderHall()}
 
 /* ---------------- 이슬(경험치 구슬) ---------------- */
 function orbList(){
@@ -619,8 +508,8 @@ $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)o
 $('sheetClose').addEventListener('click',()=>{$('panel').classList.remove('open');three&&three.layout()});
 
 function setView(v){
- view=v&&!(v.species===G.species&&v.stage===G.stage)?v:null;custom=null;$('glbClear').hidden=true;
- renderHUD();renderTrack();renderDemo();
+ view=v&&!(v.species===G.species&&v.stage===G.stage)?v:null;custom=null;
+ renderHUD();renderTrack();
  if(three){const s=view||{species:G.species,stage:G.stage};if(view)setCam('tree');three.show(s.species,s.stage,view?1:ripeOf(G),true)}
 }
 $('track').addEventListener('click',e=>{const b=e.target.closest('[data-st]');if(b)setView({species:view?view.species:G.species,stage:+b.dataset.st})});
@@ -629,112 +518,27 @@ $('pvExit').addEventListener('click',()=>setView(null));
 function setCam(m){$('camBtn').setAttribute('aria-pressed',m==='tree');$('camBtn').textContent=m==='tree'?'정원 전체 보기':'내 나무 크게 보기';three&&three.setCam(m)}
 $('camBtn').addEventListener('click',()=>setCam($('camBtn').getAttribute('aria-pressed')==='true'?'garden':'tree'));
 
-/* ---------------- 정원 꾸미기 ----------------
-   정원 바닥은 1m 칸 15×15. 가운데 3×3은 지금 키우는 나무 자리.
-   소품은 누적 경험치(수확한 나무 × 10,000 + 지금 경험치)가 쌓일수록 개수가 늘고, 완성한 나무는 트로피 수만큼 심는다. */
-const GRID=7;
-const DECO={
- path:{name:'돌길',w:1,d:1,tiers:[[0,12],[1000,20],[5000,32]]},
- flower:{name:'꽃밭',w:1,d:1,tiers:[[0,6],[1000,10],[5000,16]]},
- rock:{name:'바위',w:1,d:1,tiers:[[0,4],[2500,8]]},
- bush:{name:'덤불',w:1,d:1,tiers:[[0,2],[1000,4],[5000,6]]},
- bench:{name:'벤치',w:2,d:1,tiers:[[0,1],[2500,2],[9000,3]]},
- lamp:{name:'가로등',w:1,d:1,tiers:[[2500,2],[9000,4]]},
- pond:{name:'연못',w:2,d:2,tiers:[[5000,1]]},
- fence:{name:'울타리',w:1,d:1,tiers:[[10000,12],[20000,24]]}
+/* ---------------- 계절 ----------------
+   잎 색·땅 색·떨어지는 것(꽃잎, 잎, 낙엽, 눈)이 바뀐다. 처음엔 오늘 날짜의 계절 */
+const SEASONS={
+ spring:{name:'봄',leaf:'#f6a8c6',leaf2:'#ffd6e6',mix:.72,light:'#fdf0f4',dark:'#8a2f57',plate:'#f7e3ea',fall:'#ffc3d6',rate:2.6},
+ summer:{name:'여름',leaf:'#2f7a22',leaf2:'#5aa83a',mix:.85,light:'#eef6e4',dark:'#24561f',plate:'#e3efd4',fall:'#7fbf4d',rate:.5},
+ autumn:{name:'가을',leaf:'#e0682a',leaf2:'#f4b23c',mix:.82,light:'#fbf0df',dark:'#7a2c0e',plate:'#f1dfc6',fall:'#e8803a',rate:2.4},
+ winter:{name:'겨울',leaf:'#e8f0f4',leaf2:'#ffffff',mix:.6,light:'#f6fafc',dark:'#1f3d5e',plate:'#e7eef3',fall:'#ffffff',rate:0}
 };
-const STARTER=[...[7,6,5,4,3,2].map(z=>({k:'path',x:0,z,r:0})),{k:'bench',x:2,z:5,r:3},
- {k:'flower',x:-1,z:3,r:0},{k:'flower',x:1,z:3,r:1},{k:'flower',x:-1,z:6,r:2},{k:'flower',x:-4,z:-3,r:3},{k:'flower',x:4,z:-2,r:0},{k:'flower',x:5,z:3,r:1},
- {k:'rock',x:-5,z:-5,r:0},{k:'rock',x:5,z:-5,r:1},{k:'rock',x:-6,z:4,r:2},{k:'bush',x:-3,z:-6,r:0},{k:'bush',x:6,z:6,r:1}];
-// 받침이 있으면 a, 없으면 b (을/를, 은/는)
-const josa=(w,a,b)=>{const c=w.charCodeAt(w.length-1)-0xac00;return w+(c>=0&&c<11172&&c%28?a:b)};
-const lifeXP=()=>G.trophies.length*HARVEST+G.xp;
-function itemDef(k){if(String(k).startsWith('tree:')){const sp=SP[k.slice(5)];return sp?{name:sp.name,w:3,d:3,tree:sp.id}:null}return DECO[k]||null}
-function owned(k){const d=itemDef(k);if(!d)return 0;if(d.tree)return G.trophies.filter(t=>t.species===d.tree).length;const xp=lifeXP();let n=0;d.tiers.forEach(([need,c])=>{if(xp>=need)n=c});return n}
-const nextTier=k=>{const d=DECO[k];return d?d.tiers.find(([need])=>lifeXP()<need)||null:null};
-const layoutNow=()=>state.layout||STARTER;
-const placedN=k=>layoutNow().filter(p=>p.k===k).length;
-const ITEM_SVG={
- path:'<rect x="5" y="9" width="18" height="14" rx="5" fill="#e4d6bd"/><rect x="25" y="9" width="18" height="14" rx="5" fill="#d3c1a0"/><rect x="5" y="25" width="18" height="14" rx="5" fill="#d3c1a0"/><rect x="25" y="25" width="18" height="14" rx="5" fill="#e4d6bd"/>',
- rock:'<path d="M6 38l5-15 10-8 12 3 8 11 1 9z" fill="#9c978e"/><path d="M11 23l10-8 12 3-7 7z" fill="#c3beb4"/><path d="M33 38l3-7 6 1 2 6z" fill="#b3ada3"/>',
- flower:'<ellipse cx="24" cy="40" rx="17" ry="4" fill="#5aa642"/><path d="M24 40V22M14 40v-9M34 40v-11" stroke="#3f8a33" stroke-width="2.6" stroke-linecap="round"/><g fill="#ff7aa8"><circle cx="24" cy="13" r="4.2"/><circle cx="31" cy="18" r="4.2"/><circle cx="17" cy="18" r="4.2"/><circle cx="20" cy="25" r="4.2"/><circle cx="28" cy="25" r="4.2"/></g><circle cx="24" cy="20" r="3.4" fill="#ffd23f"/><circle cx="14" cy="28" r="5" fill="#ffd23f"/><circle cx="14" cy="28" r="2" fill="#a0521c"/><circle cx="34" cy="26" r="5" fill="#b28dff"/><circle cx="34" cy="26" r="2" fill="#fff"/>',
- bush:'<ellipse cx="24" cy="41" rx="18" ry="3" fill="rgba(0,0,0,.15)"/><circle cx="14" cy="30" r="10" fill="#3f8a33"/><circle cx="34" cy="30" r="10" fill="#4b9a3a"/><circle cx="24" cy="21" r="12" fill="#64ad48"/><circle cx="19" cy="18" r="2.2" fill="#e8503d"/><circle cx="30" cy="25" r="2.2" fill="#e8503d"/><circle cx="14" cy="31" r="2.2" fill="#e8503d"/>',
- bench:'<rect x="5" y="12" width="38" height="5" rx="2" fill="#b07d4c"/><rect x="5" y="19" width="38" height="5" rx="2" fill="#c08d5a"/><rect x="3" y="27" width="42" height="6" rx="2" fill="#d7a26b"/><path d="M9 33v8M39 33v8M9 12v15M39 12v15" stroke="#3c4a4f" stroke-width="3.6" stroke-linecap="round"/>',
- lamp:'<circle cx="24" cy="12" r="11" fill="#ffe7a0" opacity=".55"/><rect x="18" y="6" width="12" height="12" rx="3" fill="#ffd45c" stroke="#34434a" stroke-width="2.6"/><path d="M16 6h16" stroke="#34434a" stroke-width="3" stroke-linecap="round"/><path d="M24 18v22M17 42h14" stroke="#34434a" stroke-width="3.6" stroke-linecap="round"/>',
- pond:'<ellipse cx="24" cy="27" rx="21" ry="14" fill="#bdb7ad"/><ellipse cx="24" cy="27" rx="17" ry="10.5" fill="#4fb6dc"/><ellipse cx="29" cy="24" rx="6" ry="2" fill="#bfeaf8" opacity=".7"/><ellipse cx="17" cy="29" rx="5.4" ry="3.2" fill="#5aa642"/><circle cx="18" cy="28" r="2" fill="#ff8fb3"/>',
- fence:'<path d="M4 21h40M4 31h40" stroke="#dcc7a2" stroke-width="4" stroke-linecap="round"/><path d="M9 40V15l3-4 3 4v25zM21 40V15l3-4 3 4v25zM33 40V15l3-4 3 4v25z" fill="#f6ecd8" stroke="#c9b18a" stroke-width="1.5" stroke-linejoin="round"/>'
-};
-function itemIcon(k){const d=itemDef(k);if(d&&d.tree){const sp=SP[d.tree];return `<svg viewBox="0 0 32 32" style="color:${sp.card};--accent:${sp.fruit}" aria-hidden="true">${ICON[5]}</svg>`}return `<svg viewBox="0 0 48 48" aria-hidden="true">${ITEM_SVG[k]||''}</svg>`}
-const trayKeys=()=>[...SPECIES.filter(s=>owned('tree:'+s.id)).map(s=>'tree:'+s.id),...Object.keys(DECO)];
-let pickK=null;
-function renderTray(){
- renderEditBadge();if($('tray').hidden)return;
- $('tray').innerHTML=trayKeys().map(k=>{const d=itemDef(k),own=owned(k),left=Math.max(0,own-placedN(k));
-  if(!own){const nx=nextTier(k);return `<button class="item lock" type="button" data-k="${k}" aria-label="${d.name}, 누적 ${fmt(nx[0])} XP에 열림">${itemIcon(k)}<span>${d.name}</span><small>${fmt(nx[0])} XP</small></button>`}
-  return `<button class="item${d.tree?' tree':''}${left?'':' empty'}" type="button" data-k="${k}" aria-pressed="${pickK===k}" aria-label="${d.name} ${left}개 남음">${itemIcon(k)}<span>${d.name}</span><i>${left}</i></button>`}).join('');
-}
-function renderEditBadge(){const n=SPECIES.reduce((a,s)=>a+Math.max(0,owned('tree:'+s.id)-placedN('tree:'+s.id)),0);const b=$('editBadge');b.hidden=!n;b.textContent=n?`나무 ${n}`:''}
-function hint(t){$('editHint').textContent=t||(pickK?`${itemDef(pickK).name}: 빈 칸을 눌러 놓아요 · R 키로 회전`:'소품을 고르거나, 놓인 소품을 끌어서 옮겨요')}
-function setPick(k){pickK=k;renderTray();hint();three&&three.pick(k)}
-$('tray').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;const k=b.dataset.k,d=itemDef(k),own=owned(k);
- if(!own){const nx=nextTier(k);toast(`${josa(d.name,'은','는')} 누적 ${fmt(nx[0])} XP에 열려요<small>지금 ${fmt(lifeXP())} XP · 활동할수록 소품이 늘어요</small>`);return}
- if(own-placedN(k)<=0&&pickK!==k){toast(`${josa(d.name,'을','를')} 모두 놓았어요<small>놓인 ${josa(d.name,'을','를')} 눌러 보관함으로 옮기면 다시 쓸 수 있어요</small>`);return}
- setPick(pickK===k?null:k)});
-function setEdit(on){
- if(on&&view)setView(null);
- document.body.classList.toggle('editing',on);$('editBar').hidden=$('tray').hidden=!on;
- if(!on){$('selBar').hidden=true;pickK=null}
- renderTray();hint();three&&three.edit(on);
- if(!on)setCam('garden');
-}
-$('editBtn').addEventListener('click',()=>setEdit(true));
-$('editDone').addEventListener('click',()=>{setEdit(false);toast('정원을 저장했어요<small>'+(state.live?'다음에 들어와도 그대로예요':'이 브라우저에 저장돼요')+'</small>',1800)});
-$('selRot').addEventListener('click',()=>three&&three.rotateSel());
-$('selStore').addEventListener('click',()=>three&&three.storeSel());
-addEventListener('keydown',e=>{if(!document.body.classList.contains('editing')||e.target.closest('input,textarea,select'))return;
- if(e.key==='r'||e.key==='R'){three&&three.rotateSel();e.preventDefault()}
- else if(e.key==='Escape'){if(pickK)setPick(null);else three&&three.select(null)}
- else if(e.key==='Delete'||e.key==='Backspace'){three&&three.storeSel()}});
-$('pvSpecies').addEventListener('click',e=>{const b=e.target.closest('[data-sp]');if(b)setView({species:b.dataset.sp,stage:view?view.stage:G.stage})});
-$('pvStages').addEventListener('click',e=>{const b=e.target.closest('[data-st]');if(b)setView({species:view?view.species:G.species,stage:+b.dataset.st})});
+const monthSeason=()=>{const m=new Date().getMonth()+1;return m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter'};
+let season=(()=>{try{const v=localStorage.getItem('garden.season');return SEASONS[v]?v:monthSeason()}catch(e){return monthSeason()}})();
+function renderSeason(){document.querySelectorAll('#season [data-season]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.season===season))}
+$('season').addEventListener('click',e=>{const b=e.target.closest('[data-season]');if(!b||b.dataset.season===season)return;season=b.dataset.season;try{localStorage.setItem('garden.season',season)}catch(x){void x}renderSeason();three&&three.setSeason(season,true);toast(`${SEASONS[season].name}이 됐어요`,1400)});
 
-const today=()=>{const d=state.days[state.days.length-1];return d};
-$('addVoice').addEventListener('click',()=>{const d=today();d.voice_seconds=(d.voice_seconds||0)+1800;d.voice_joins=Math.max(1,d.voice_joins||0);refresh(true);toast('음성 30분이 기록됐어요<small>새 이슬이 떠올랐어요</small>',1800)});
-$('addChat').addEventListener('click',()=>{const d=today();d.messages=(d.messages||0)+10;refresh(true);toast('채팅 10개가 기록됐어요<small>새 이슬이 떠올랐어요</small>',1800)});
-$('addXp').addEventListener('click',()=>{state.extra=(state.extra||0)+1000;setView(null);refresh(false)});
-$('nextDay').addEventListener('click',()=>{
- const d=today();
- state.days.push({date:addDays(d.date,1),voice_joins:0,voice_seconds:0,voice_messages:0,messages:1,user_voice_mute:0,oper_voice_mute:0});
- state.collected={voice:0,chat:0,attend:0};
- refresh(true);toast(`${kDate(addDays(d.date,1))}가 됐어요<small>어제 남은 이슬은 자동으로 모았어요</small>`);
-});
 
-/* 붙여넣기 */
-let pasted=null;
+
+/* 기록 정리 */
 function cleanDays(arr){
  const ok=/^\d{4}-\d{2}-\d{2}$/,num=v=>Math.max(0,Math.floor(Number(v)||0));
  const out=arr.filter(d=>d&&ok.test(d.date)).map(d=>({date:d.date,voice_joins:num(d.voice_joins),voice_seconds:num(d.voice_seconds),voice_messages:num(d.voice_messages),messages:num(d.messages),user_voice_mute:num(d.user_voice_mute),oper_voice_mute:num(d.oper_voice_mute)}));
  const seen=new Set();return out.filter(d=>!seen.has(d.date)&&seen.add(d.date)).sort((a,b)=>a.date<b.date?-1:1);
 }
-$('paste').addEventListener('input',()=>{
- $('pasteErr').textContent='';pasted=null;const sel=$('pasteMember');sel.hidden=true;
- const txt=$('paste').value.trim();if(!txt)return;
- let j;try{j=JSON.parse(txt)}catch(e){$('pasteErr').textContent='JSON 형식이 아니에요. 응답 전체를 붙여 넣어 주세요.';return}
- if(Array.isArray(j))pasted=[{name:'내 계정',daily:j}];
- else if(j&&Array.isArray(j.daily))pasted=[{name:j.user_name||'내 계정',daily:j.daily}];
- else if(j&&Array.isArray(j.members))pasted=j.members.filter(m=>Array.isArray(m.daily)).map(m=>({name:m.user_name||m.user_id||'멤버',daily:m.daily}));
- if(!pasted||!pasted.length){pasted=null;$('pasteErr').textContent='daily 배열을 찾지 못했어요. 멤버 상세나 출결 리포트 응답이어야 해요.';return}
- if(pasted.length>1){sel.hidden=false;sel.innerHTML='';pasted.forEach((m,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${m.name} · ${m.daily.length}일`;sel.appendChild(o)})}
-});
-$('pasteGo').addEventListener('click',()=>{
- if(!pasted){$('pasteErr').textContent=$('paste').value.trim()?$('pasteErr').textContent||'기록을 확인해 주세요.':'먼저 응답 JSON을 붙여 넣어 주세요.';return}
- const m=pasted[+$('pasteMember').value||0],days=cleanDays(m.daily);
- if(!days.length){$('pasteErr').textContent='날짜가 있는 기록이 없어요.';return}
- state={v:1,days,collected:{voice:0,chat:0,attend:0},extra:0,choices:[],sample:false,user:String(m.name)};
- G=null;setView(null);refresh(true);openTab('today');toast(`${esc(m.name)}의 기록으로 키웠어요<small>${days.length}일 치 기록</small>`);
-});
-$('reset').addEventListener('click',()=>{state=defaultState();G=null;$('paste').value='';pasted=null;setView(null);refresh(true);toast('예시 기록으로 돌아왔어요')});
-$('copyCurl').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('curl').textContent);$('copyCurl').textContent='복사했어요'}catch(e){$('copyCurl').textContent='직접 선택해 복사해 주세요'}setTimeout(()=>$('copyCurl').textContent='명령 복사',2000)});
 
 /* ---------------- 3D ---------------- */
 let three=null;
@@ -754,12 +558,19 @@ function init3D(){
  Object.assign(controls,{enableDamping:true,dampingFactor:.07,enablePan:false,minDistance:2.6,maxDistance:48,maxPolarAngle:1.62,minPolarAngle:.25,autoRotate:!reduce,autoRotateSpeed:.35,rotateSpeed:.7,zoomSpeed:.8});
 
  const U={uTime:{value:0},uBase:{value:0}};
+ // 계절: 잎 색을 uSeason 쪽으로 섞는다 (여름은 0 = 원래 색)
+ const SU={uSeasonA:{value:new T.Color()},uSeasonB:{value:new T.Color()},uSeasonMix:{value:0}};
  // mode: 'local' 나무 안쪽 높이, 'pre' 인스턴스 전 높이(풀잎), 'world' 섬 바닥 기준(올린 GLB)
- function sway(mat,amp,mode='local'){
+ function sway(mat,amp,mode='local',leafy=false){
   const hExpr=mode==='pre'?'transformed.y':mode==='world'?'wp.y-uBase':'lp.y';
   mat.onBeforeCompile=sh=>{
    sh.uniforms.uTime=U.uTime;sh.uniforms.uBase=U.uBase;sh.uniforms.uAmp={value:reduce?amp*.3:amp};
-   sh.vertexShader='uniform float uTime;\nuniform float uBase;\nuniform float uAmp;\n'+sh.vertexShader.replace('#include <project_vertex>',`
+   if(leafy){Object.assign(sh.uniforms,SU);
+    sh.fragmentShader='uniform vec3 uSeasonA;\nuniform vec3 uSeasonB;\nuniform float uSeasonMix;\nvarying float vSeasonN;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+     float sLum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+     vec3 sCol=mix(uSeasonA,uSeasonB,vSeasonN)*(.55+sLum*1.4);
+     diffuseColor.rgb=mix(diffuseColor.rgb,sCol,uSeasonMix);`)}
+   sh.vertexShader='uniform float uTime;\nuniform float uBase;\nuniform float uAmp;\n'+(leafy?'varying float vSeasonN;\n':'')+sh.vertexShader.replace('#include <project_vertex>',`
     vec4 lp=vec4(transformed,1.0);
     #ifdef USE_INSTANCING
      lp=instanceMatrix*lp;
@@ -770,9 +581,10 @@ function init3D(){
     wp.x+=sin(uTime*1.25+lp.y*.7+wp.z*.45)*swS;
     wp.z+=cos(uTime*.95+lp.x*.6)*swS*.6;
     vec4 mvPosition=viewMatrix*wp;
-    gl_Position=projectionMatrix*mvPosition;`);
+    gl_Position=projectionMatrix*mvPosition;
+    ${leafy?'vSeasonN=fract(sin(dot(floor(lp.xyz*2.5),vec3(12.9898,78.233,37.719)))*43758.5453);':''}`);
   };
-  mat.customProgramCacheKey=()=>'sway'+amp+mode;
+  mat.customProgramCacheKey=()=>'sway'+amp+mode+(leafy?'L':'');
   return mat;
  }
  function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;return t}
@@ -876,7 +688,7 @@ function init3D(){
   const sp=SP[spId],rnd=rng(spId.length*977+stage*31+7),g=new T.Group(),mats=[];
   const M=(m)=>{mats.push(m);return m};
   const barkMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.9}),.0035));
-  const leafMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.62,side:T.DoubleSide}),.0045));
+  const leafMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.62,side:T.DoubleSide}),.0045,'local',true));
   const bark=C(sp.bark),barkL=C(sp.barkL);
   const barkCol=(c,t,a,p)=>{const n=vnoise(p.x*3+a*.7,p.y*7,p.z*3);c.lerpColors(bark,barkL,clamp(.25+p.y*.1+n*.3))};
   const green=(c)=>c.set('#5e9d3d');
@@ -953,10 +765,10 @@ function init3D(){
    const colAt=(c,p,n,v)=>{c.lerpColors(dark,light,Math.pow(clamp((p.y-minY)/(maxY-minY)),.85));out.copy(p).sub(cc).normalize();const ao=.52+.48*clamp(n.dot(out)*.5+.55);c.multiplyScalar(ao*v)};
    const bg=blobs.map(b=>{const geo=BLOB.clone(),p=geo.attributes.position,v=new T.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const k=blobR(v,b.seed)*b.r;v.multiplyScalar(k);v.y*=b.sy;v.add(b.c);p.setXYZ(i,v.x,v.y,v.z)}geo.computeVertexNormals();
     const nr=geo.attributes.normal,cl=new Float32Array(p.count*3),vv=.93+rnd()*.14;for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);nn.fromBufferAttribute(nr,i);colAt(c,v,nn,vv);cl[i*3]=c.r;cl[i*3+1]=c.g;cl[i*3+2]=c.b}geo.setAttribute('color',new T.BufferAttribute(cl,3));return geo});
-   const canMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.78}),.0045));canMat.userData.canopy=true;
+   const canMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.78}),.0045,'local',true));canMat.userData.canopy=true;
    add(merge(bg),canMat);
    // 잎 카드
-   const lg=leafGeo(sp.leafShape),maxL=1900,cardMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.6,side:T.FrontSide,shadowSide:T.DoubleSide}),.0045)),lm=new T.InstancedMesh(lg,cardMat,maxL);
+   const lg=leafGeo(sp.leafShape),maxL=1900,cardMat=M(sway(new T.MeshStandardMaterial({vertexColors:true,roughness:.6,side:T.FrontSide,shadowSide:T.DoubleSide}),.0045,'local',true)),lm=new T.InstancedMesh(lg,cardMat,maxL);
    const card=C(sp.card),d=new T.Vector3(),pos=new T.Vector3();let n=0;
    const inside=(p,self,k=.92)=>blobs.some(o=>o!==self&&p.distanceTo(o.c)<o.r*k);
    for(const b of blobs){const tries=Math.round(70*b.r/.6);for(let k=0;k<tries&&n<maxL;k++){d.set(rnd()-.5,rnd()-.5,rnd()-.5).normalize();if(d.y<-.55&&rnd()<.6)continue;const rr=blobR(d,b.seed)*b.r;pos.set(d.x*rr,d.y*rr*b.sy,d.z*rr).add(b.c);if(inside(pos,b))continue;
@@ -1014,8 +826,46 @@ function init3D(){
  const GARDEN_R=10;
  const main=island(GARDEN_R,{seed:7,th:1.15,rocks:0,shadow:true});world.add(main);
  const baseY=topY()-.02;
- {const t=slab(1.45,.1,topY()-.07,.45,.035,'#6a361c','soil',.6);t.castShadow=false;world.add(t)}
- const holder=new T.Group();holder.position.y=baseY;world.add(holder);
+ /* 타일 땅: 섬 윗면에 밝은 판을 깔고, 그 위에 높이가 제각각인 네모 타일을 모자이크로 세운다.
+    무늬는 고정 시드의 잡음이라 매번 같고, 나무 둘레는 비워 둔다 */
+ const PLATE=GARDEN_R*.8*2-1.1;
+ const plateMat=new T.MeshStandardMaterial({color:'#eef6e4',roughness:.85});
+ const plate=slab(PLATE/2,.06,topY()-.035,.35,.02,'#ffffff','top',.6);plate.material=plateMat;plate.castShadow=false;world.add(plate);
+ const modMat=new T.MeshStandardMaterial({color:'#24561f',roughness:.7});
+ const MOD_Y=topY()+.025; // 판 윗면
+ const modGeo=(()=>{const g=new T.BoxGeometry(1,1,1,1,1,1);g.translate(0,.5,0);return g})();
+ const TN=31,TCELL=PLATE/(TN+2);
+ const tiles=(()=>{
+  const r=rng(23),g=[];for(let i=0;i<(TN+3)*(TN+3);i++)g.push(r());
+  const at=(x,z)=>g[(z%(TN+3))*(TN+3)+(x%(TN+3))];
+  const sm=t=>t*t*(3-2*t);
+  const nz=(x,z,f)=>{const X=x/f,Z=z/f,xi=Math.floor(X),zi=Math.floor(Z),u=sm(X-xi),v=sm(Z-zi);
+   return lerp(lerp(at(xi,zi),at(xi+1,zi),u),lerp(at(xi,zi+1),at(xi+1,zi+1),u),v)};
+  const list=[];
+  for(let z=0;z<TN;z++)for(let x=0;x<TN;x++){
+   const px=(x-(TN-1)/2)*TCELL,pz=(z-(TN-1)/2)*TCELL,d=Math.hypot(px,pz);
+   if(d<2.3)continue; // 나무 자리
+   const n=nz(x,z,4)*.5+nz(x+50,z+50,1.6)*.5+(d<3.2?-.15:0);
+   if(n<.47&&r()>.1)continue;
+   list.push({x:px,z:pz,d,h:.06+.16*Math.max(0,n-.45)+.03*r(),tone:.78+.3*r()});
+  }
+  return list;
+ })();
+ const mods=new T.InstancedMesh(modGeo,modMat,tiles.length);mods.castShadow=true;mods.receiveShadow=true;
+ {const c=new T.Color();tiles.forEach((o,i)=>{c.setScalar(o.tone);mods.setColorAt(i,c)})}
+ world.add(mods);
+ // 물결: 나무에서 바깥으로 둥글게 퍼지며 타일이 솟았다 내려앉는다
+ let wave=-1;
+ function placeTiles(){
+  const m4=new T.Matrix4(),front=wave<0?-99:wave*7.5;
+  tiles.forEach((o,i)=>{const k=wave<0?0:Math.exp(-Math.pow((o.d-front)/.9,2))*Math.max(0,1-wave/1.6);
+   m4.makeScale(TCELL*.9,o.h*(1+k*3.2),TCELL*.9).setPosition(o.x,MOD_Y+k*.12,o.z);mods.setMatrixAt(i,m4)});
+  mods.instanceMatrix.needsUpdate=true;
+ }
+ placeTiles();
+ // 나무 크기 배율: 그룹째 키우고, 카메라·이슬·반짝임이 쓰는 높이·잎 둘레 값도 같이 늘린다
+ const TS=2.5;
+ const holder=new T.Group();holder.position.y=baseY;holder.scale.setScalar(TS);world.add(holder);
  const signHolder=new T.Group();signHolder.position.set(.62,topY()-.02,.42);signHolder.rotation.y=-.5;world.add(signHolder);
  // 구름
  const clouds=new T.Group();scene.add(clouds);
@@ -1052,9 +902,10 @@ function init3D(){
  let tree=null,cur=null,anims=[],busy=false,queued=null;
  const disposeTree=t=>{if(!t)return;if(t.userData.custom||t.userData.glb){holder.remove(t);return}t.traverse(o=>{if(o.geometry&&o.geometry!==BLOB)o.geometry.dispose()});(t.userData.mats||[]).forEach(m=>m.dispose());holder.remove(t)};
  function placeTree(t){
+  const u=t.userData;if(!u.scaled){u.scaled=true;u.height*=TS;if(u.canopy){u.canopy={c:u.canopy.c.clone().multiplyScalar(TS),r:u.canopy.r*TS}}}
   holder.add(t);tree=t;
   signHolder.clear();if(t.userData.stage<=2&&!t.userData.custom){signHolder.add(sign(t.userData.species))}
-  const sp=SP[t.userData.species];fallMesh.material.color.set(sp.fall);fallMesh.geometry.dispose();fallMesh.geometry=leafGeo(t.userData.stage>=4?(sp.leafShape==='oval'?'oval':sp.leafShape):'oval');
+  const sp=SP[t.userData.species];fallMesh.material.color.set(season==='summer'?sp.fall:SEASONS[season].fall);fallMesh.geometry.dispose();fallMesh.geometry=leafGeo(t.userData.stage>=4?(sp.leafShape==='oval'?'oval':sp.leafShape):'oval');
   fall.forEach(f=>f.alive=false);
   frame(t.userData,reduce);
  }
@@ -1076,7 +927,6 @@ function init3D(){
  /* 카메라 */
  const camGoal={target:V(0,1,0),dist:10,t:0,dir:null};
  function freeArea(){
-  if(editing){const W=innerWidth,H=innerHeight,top=$('editBar').getBoundingClientRect().bottom,bottom=H-$('tray').getBoundingClientRect().top;return {W,H,top,bottom,right:0,fw:1,fh:clamp((H-top-bottom)/H,.3,1)}}
   const W=innerWidth,H=innerHeight,top=$('hud').getBoundingClientRect().bottom,tr=$('track').getBoundingClientRect(),pr=$('panel').getBoundingClientRect();
   let right=0,bottom=H-tr.top;if(desk())right=W-pr.left;else if($('panel').classList.contains('open'))bottom=H-pr.top;else bottom=Math.max(bottom,H-pr.top);
   return {W,H,top,bottom,right,fw:(W-right)/W,fh:clamp((H-top-bottom)/H,.3,1)};
@@ -1084,10 +934,10 @@ function init3D(){
  let camMode='garden';
  function frame(ud,instant){
   const f=freeArea(),h=ud.height,st=ud.stage,tn=Math.tan(17.5*Math.PI/180)*2,asp=f.W/f.H;
-  const ed=camMode==='edit',g=camMode==='garden'||ed,needH=ed?13.5:g?10:Math.max(h*1.35,1.5),needW=ed?17.5:g?24:Math.max([1.6,1.8,2.2,3.2,4.8,4.8][st]||4.8,st>=4?ud.canopy.r*2.5:0);
+  const g=camMode==='garden',needH=g?Math.max(10,h*1.3+2.5):Math.max(h*1.35,1.5),needW=g?24:Math.max([1.6,1.8,2.2,3.2,4.8,4.8][st]||4.8,st>=4?ud.canopy.r*2.5:0);
   const d=Math.max(needH/(tn*f.fh),needW/(tn*asp*f.fw))+.6;
-  camGoal.target.set(0,ed?baseY+.3:g?baseY+1.2:baseY+h*.48,ed?.7:0);
-  if(ed){const az=Math.round(Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)/(Math.PI/2))*(Math.PI/2),po=.62;camGoal.dir=V(Math.sin(az)*Math.sin(po),Math.cos(po),Math.cos(az)*Math.sin(po))}else camGoal.dir=null;camGoal.dist=clamp(d,3,ed?72:46);controls.maxDistance=ed?75:48;camGoal.t=instant?1:0;
+  camGoal.target.set(0,g?baseY+Math.max(1.2,h*.42):baseY+h*.48,0);
+  camGoal.dir=null;camGoal.dist=clamp(d,3,46);controls.maxDistance=48;camGoal.t=instant?1:0;
   if(instant){controls.target.copy(camGoal.target);const dir=camGoal.dir?camGoal.dir.clone():camera.position.clone().sub(controls.target).normalize();camera.position.copy(controls.target).addScaledVector(dir,camGoal.dist)}
  }
  function layout(){
@@ -1118,153 +968,44 @@ function init3D(){
   });
  }
  function fx(text,x,y){const d=document.createElement('div');d.className='fx';d.textContent=text;d.style.left=x+'px';d.style.top=y+'px';$('labels').appendChild(d);setTimeout(()=>d.remove(),1200)}
- function collectAll(){orbs.children.slice().forEach((o,i)=>setTimeout(()=>collect(o),i*90))}
- $('collect').addEventListener('click',collectAll);
 
- /* 정원 꾸미기: 1m 칸에 소품과 완성한 나무를 놓는다. 소품 모양은 한 번 만들어 두고 복제해 쓴다 */
- const decor=new T.Group();decor.position.y=topY();world.add(decor);
- const D={sph:new T.SphereGeometry(1,14,10),cyl:new T.CylinderGeometry(1,1,1,12),box:new T.BoxGeometry(1,1,1),cone4:new T.CylinderGeometry(0,1,1,4),
-  ico:(()=>{const g=new T.IcosahedronGeometry(1,1),p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=1+.28*vnoise(x*1.7+3,y*1.7,z*1.7);p.setXYZ(i,x*k,y*k,z*k)}g.computeVertexNormals();return g})()};
- // 조각마다 색을 정점에 칠해 한 메시로 합친다 (소품 하나 = 그리기 한두 번)
- function kit(){const P=[],q=new T.Quaternion(),e=new T.Euler(),m=new T.Matrix4();
-  const add=(geo,col,x,y,z,sx,sy,sz,ry=0,rx=0,rz=0)=>{e.set(rx,ry,rz);q.setFromEuler(e);m.compose(V(x,y,z),q,V(sx,sy??sx,sz??sx));let g=geo.clone().applyMatrix4(m);if(g.index)g=g.toNonIndexed();if(g.attributes.uv)g.deleteAttribute('uv');
-   const c=C(col),n=g.attributes.position.count,a=new Float32Array(n*3);for(let i=0;i<n;i++)c.toArray(a,i*3);g.setAttribute('color',new T.BufferAttribute(a,3));P.push(g)};
-  const bake=(o={})=>{const g=BGU.mergeBufferGeometries(P,false);P.forEach(p=>p.dispose());P.length=0;const x=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.78,...o}));x.castShadow=true;x.receiveShadow=true;return x};
-  return {add,bake}}
- const lampGlowMat=new T.SpriteMaterial({map:glowTex,color:'#ffd98a',transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.3});
- const lampBulbMat=new T.MeshStandardMaterial({color:'#fff2c4',emissive:'#ffd36b',emissiveIntensity:.6,roughness:.3});
- const PROTO={};
- function proto(k){
-  if(PROTO[k])return PROTO[k];
-  const g=new T.Group(),r=rng(k.charCodeAt(0)*97+k.length),{add,bake}=kit();
-  if(k==='path'){
-   add(D.box,'#c99a6a',0,.012,0,.98,.024,.98);
-   [[-.235,-.235],[.235,-.235],[-.235,.235],[.235,.235]].forEach(([x,z],i)=>add(D.sph,i%3?'#e6d8bf':'#d4c3a3',x+(r()-.5)*.03,.03,z+(r()-.5)*.03,.205+r()*.02,.045,.2+r()*.02,r()*3));
-   const m=bake();m.castShadow=false;g.add(m);
-  }else if(k==='rock'){
-   add(D.ico,'#a8a39a',-.05,.15,-.04,.34,.3,.3,.4);add(D.ico,'#bfb9af',.25,.08,.2,.16,.13,.15,1.2);add(D.ico,'#9a958c',.27,.05,-.24,.1,.08,.1,2);
-   add(D.sph,'#5aa642',-.2,.03,.22,.12,.04,.1);const m=bake({flatShading:true,roughness:.9});m.scale.setScalar(1.3);g.add(m);
-  }else if(k==='flower'){
-   [[0,0],[.2,.12],[-.18,.15],[.1,-.2],[-.16,-.16]].forEach(([x,z],i)=>add(D.sph,i%2?'#5aa642':'#4b9a3a',x,.04,z,.17,.08,.15));
-   const cols=['#ff7aa8','#ffd23f','#b28dff','#ffffff','#ff8a4c','#ff7aa8','#9fd0ff'];
-   for(let i=0;i<7;i++){const a=i/7*Math.PI*2+r(),d=i?.12+r()*.2:0,x=Math.cos(a)*d,z=Math.sin(a)*d,h=.16+r()*.16,c=cols[i];
-    add(D.cyl,'#3f8a33',x,h/2,z,.012,h,.012);
-    for(let p=0;p<5;p++){const b=p/5*Math.PI*2;add(D.sph,c,x+Math.cos(b)*.042,h+.01,z+Math.sin(b)*.042,.04,.016,.026,-b)}
-    add(D.sph,c==='#ffd23f'?'#a0521c':'#ffd23f',x,h+.02,z,.022)}
-   const m=bake({roughness:.65});m.scale.setScalar(1.45);g.add(m);
-  }else if(k==='bush'){
-   [[0,.26,0,.3],[.2,.18,.1,.22],[-.18,.17,.12,.23],[.05,.16,-.2,.22],[-.1,.36,-.05,.2]].forEach(([x,y,z,s],i)=>add(D.sph,['#4b9a3a','#3f8a33','#5aa642','#64ad48','#57a440'][i],x,y,z,s,s*.9,s));
-   for(let i=0;i<7;i++){const a=r()*7,yy=.1+r()*.35,rr=.26+r()*.06;add(D.sph,'#e8503d',Math.cos(a)*rr,yy,Math.sin(a)*rr,.035)}
-   const m=bake({roughness:.85});m.scale.setScalar(1.3);g.add(m);
-  }else if(k==='bench'){
-   [-.13,0,.13].forEach((z,i)=>add(D.box,i===1?'#c08d5a':'#b07d4c',0,.42,z,1.6,.045,.11));
-   [.6,.76].forEach(y=>add(D.box,'#b8854f',0,y,-.21,1.6,.09,.035,0,-.12));
-   [-.72,.72].forEach(x=>{add(D.box,'#34434a',x,.21,0,.06,.42,.38);add(D.box,'#34434a',x,.62,-.22,.06,.44,.05,0,-.12);add(D.box,'#34434a',x,.56,.02,.07,.04,.36)});
-   g.add(bake({roughness:.7}));
-  }else if(k==='lamp'){
-   add(D.cyl,'#34434a',0,.05,0,.12,.1,.12);add(D.cyl,'#34434a',0,.8,0,.035,1.5,.035);add(D.cyl,'#34434a',0,1.44,0,.11,.04,.11);
-   [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([a,b])=>add(D.box,'#34434a',a*.08,1.56,b*.08,.018,.2,.018));
-   add(D.cone4,'#34434a',0,1.72,0,.16,.12,.16,Math.PI/4);add(D.sph,'#34434a',0,1.8,0,.03);
-   g.add(bake({roughness:.5,metalness:.3}));
-   const bulb=new T.Mesh(D.sph,lampBulbMat);bulb.scale.setScalar(.075);bulb.position.y=1.56;g.add(bulb);
-   const glow=new T.Sprite(lampGlowMat);glow.scale.setScalar(1.1);glow.position.y=1.56;g.add(glow);
-  }else if(k==='pond'){
-   for(let i=0;i<16;i++){const a=i/16*Math.PI*2+r()*.15,s=.11+r()*.06;add(D.ico,i%2?'#bdb7ad':'#a8a39a',Math.cos(a)*.84,s*.5,Math.sin(a)*.84,s*1.2,s*.8,s,r()*3)}
-   add(D.cyl,'#2f7f9e',0,.015,0,.8,.03,.8);
-   [[.28,-.22,.15],[-.3,.18,.12],[.05,.38,.09]].forEach(([x,z,s])=>add(D.cyl,'#5aa642',x,.06,z,s,.01,s));
-   add(D.sph,'#ff8fb3',.3,.08,-.2,.04,.03,.04);add(D.sph,'#ffd23f',-.28,.075,.2,.025);
-   g.add(bake({flatShading:true,roughness:.85}));
-   const water=new T.Mesh(new T.CircleGeometry(.78,40),new T.MeshStandardMaterial({color:'#5cc7ea',roughness:.08,metalness:.15,transparent:true,opacity:.85}));
-   water.rotation.x=-Math.PI/2;water.position.y=.05;water.receiveShadow=true;water.userData.water=true;g.add(water);
-  }else if(k==='fence'){
-   [-.42,.42].forEach(x=>{add(D.box,'#f6ecd8',x,.25,0,.08,.5,.08);add(D.cone4,'#f6ecd8',x,.54,0,.06,.08,.06,Math.PI/4)});
-   [.18,.36].forEach(y=>add(D.box,'#e8d6b4',0,y,0,1,.06,.035));
-   g.add(bake({roughness:.8}));
-  }
-  return PROTO[k]=g;
- }
- const mound=(()=>{const {add,bake}=kit();add(D.sph,'#6a361c',0,0,0,.95,.09,.95);add(D.sph,'#7a4426',0,.02,0,.7,.08,.7);const m=bake({roughness:1});m.castShadow=false;return m})();
- let items=[],editing=false,pickR=0,sel=null,drag=null,ghost=null,prevCam='garden';
- const dims=it=>{const d=itemDef(it.k);return it.r%2?[d.d,d.w]:[d.w,d.d]};
- function cellsOf(it){const [w,d]=dims(it),o=[];for(let i=0;i<w;i++)for(let j=0;j<d;j++)o.push([it.x+i,it.z+j]);return o}
- const centerOf=it=>{const [w,d]=dims(it);return [it.x+(w-1)/2,it.z+(d-1)/2]};
- function why(it){for(const [x,z] of cellsOf(it)){if(Math.abs(x)>GRID||Math.abs(z)>GRID)return '정원 밖이에요';if(Math.abs(x)<=1&&Math.abs(z)<=1)return '가운데는 지금 키우는 나무 자리예요';if(items.some(o=>o!==it&&cellsOf(o).some(([a,b])=>a===x&&b===z)))return '이미 다른 소품이 있어요'}return ''}
- function makeObj(it){
-  const d=itemDef(it.k);let o;
-  if(d.tree){o=new T.Group();o.add(mound.clone());if(READY[mkey(d.tree,5)]){const t=glbTree(d.tree,5);t.scale.setScalar(.62);o.add(t);o.userData.h=t.userData.height*.62}else{want(d.tree,5);o.userData.pending=true;o.userData.h=1}}
-  else{o=proto(it.k).clone();o.userData.h=it.k==='lamp'?1.8:it.k==='bench'?.8:.5}
-  o.userData.item=it;place(it,o);return o;
- }
- function place(it,o=it.obj){const [cx,cz]=centerOf(it);o.position.set(cx,0,cz);o.rotation.y=it.r*Math.PI/2}
- function bounce(o,amt=.18){if(reduce)return;anim(.45,k=>o.scale.set(1+Math.sin(k*Math.PI)*amt*.6,1-Math.sin(k*Math.PI*2)*amt*.5,1+Math.sin(k*Math.PI)*amt*.6),()=>o.scale.setScalar(1))}
- function popIn(o){spark(V(o.position.x,topY()+.35,o.position.z),'#fff3b0',20,1.5);if(reduce)return;o.scale.setScalar(.01);anim(.55,k=>{const e=1+2.70158*Math.pow(k-1,3)+1.70158*Math.pow(k-1,2);o.scale.setScalar(Math.max(.01,e))})}
- function addItem(it,pop){it.obj=makeObj(it);decor.add(it.obj);items.push(it);if(pop)popIn(it.obj)}
- function loadLayout(){
-  items.forEach(it=>decor.remove(it.obj));items=[];
-  layoutNow().forEach(p=>{const it={k:String(p.k),x:p.x|0,z:p.z|0,r:(p.r|0)&3};if(itemDef(it.k)&&!why(it))addItem(it,false)});
- }
- function saveLayout(){state.layout=items.map(({k,x,z,r})=>({k,x,z,r}));snap();renderTray()}
- function refreshTrees(){items.forEach(it=>{if(it.obj.userData.pending&&READY[mkey(itemDef(it.k).tree,5)]){decor.remove(it.obj);it.obj=makeObj(it);decor.add(it.obj)}});renderTray()}
- // 칸 격자와 놓을 자리 표시
- const gridTex=canvasTex(600,600,(x,w)=>{const s=w/15;x.clearRect(0,0,w,w);x.fillStyle='rgba(255,255,255,.07)';for(let i=0;i<15;i++)for(let j=0;j<15;j++)if((i+j)%2)x.fillRect(i*s,j*s,s,s);
-  x.fillStyle='rgba(40,20,5,.3)';x.fillRect(6*s,6*s,3*s,3*s);x.strokeStyle='rgba(255,255,255,.5)';x.lineWidth=2;for(let i=0;i<=15;i++){x.beginPath();x.moveTo(i*s,0);x.lineTo(i*s,w);x.stroke();x.beginPath();x.moveTo(0,i*s);x.lineTo(w,i*s);x.stroke()}});
- const gridM=new T.Mesh(new T.PlaneGeometry(15,15),new T.MeshBasicMaterial({map:gridTex,transparent:true,depthWrite:false,opacity:0,toneMapped:false}));
- gridM.rotation.x=-Math.PI/2;gridM.position.y=.008;gridM.renderOrder=1;gridM.visible=false;decor.add(gridM);
- const hovMat=new T.MeshBasicMaterial({color:'#7dff6a',transparent:true,opacity:.42,depthWrite:false,toneMapped:false});
- const hov=new T.Mesh(new T.PlaneGeometry(.96,.96),hovMat);hov.rotation.x=-Math.PI/2;hov.position.y=.015;hov.renderOrder=2;hov.visible=false;decor.add(hov);
- function showHover(it,ok){const [w,d]=dims(it),[cx,cz]=centerOf(it);hov.scale.set(w,d,1);hov.position.x=cx;hov.position.z=cz;hovMat.color.set(ok?'#7dff6a':'#ff5a4a');hov.visible=true}
- function setGhost(k){
-  if(ghost){decor.remove(ghost);ghost.traverse(o=>{if(o.isMesh&&o.userData.gm)o.material.dispose()});ghost=null}
-  if(!k)return;ghost=makeObj({k,x:0,z:0,r:pickR});ghost.visible=false;
-  ghost.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.55;o.material.depthWrite=false;o.castShadow=false;o.userData.gm=1}});decor.add(ghost);
- }
- const groundPlane=new T.Plane(V(0,1,0),-topY()),hitP=new T.Vector3();
- function setRay(e){const rc=canvas.getBoundingClientRect();ndc.set((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1);ray.setFromCamera(ndc,camera)}
- function cellAt(){if(!ray.ray.intersectPlane(groundPlane,hitP))return null;const x=Math.round(hitP.x),z=Math.round(hitP.z);return Math.abs(x)<=GRID+1&&Math.abs(z)<=GRID+1?{x,z}:null}
- function itemHit(){const h=ray.intersectObjects(items.map(i=>i.obj),true)[0];if(!h)return null;let o=h.object;while(o&&!o.userData.item)o=o.parent;return o?o.userData.item:null}
- function pickAnchor(c){const it={k:pickK,x:0,z:0,r:pickR},[w,d]=dims(it);it.x=c.x-Math.floor((w-1)/2);it.z=c.z-Math.floor((d-1)/2);return it}
- function select(it){
-  sel=it;hov.visible=false;$('selBar').hidden=!it;
-  if(it){$('selName').textContent=itemDef(it.k).name;showHover(it,true);bounce(it.obj,.1);if(pickK){pickK=null;setGhost(null);renderTray()}}
-  hint(it?`${itemDef(it.k).name}: 끌어서 옮기거나 회전·보관해요`:'')
- }
- function editDown(e){
-  setRay(e);if(pickK)return;const it=itemHit();
-  if(it){const c=cellAt()||{x:it.x,z:it.z};select(it);drag={it,ox:it.x,oz:it.z,gx:c.x-it.x,gz:c.z-it.z,moved:false};controls.enabled=false}
- }
- function editMove(e){
-  setRay(e);const c=cellAt();
-  if(drag){if(!c)return;const nx=c.x-drag.gx,nz=c.z-drag.gz;if(nx!==drag.it.x||nz!==drag.it.z){drag.moved=true;drag.it.x=nx;drag.it.z=nz;place(drag.it)}drag.it.obj.position.y=.12;showHover(drag.it,!why(drag.it));$('selBar').hidden=true;return}
-  if(pickK&&ghost&&c&&e.pointerType!=='touch'){const it=pickAnchor(c);place(it,ghost);ghost.visible=true;showHover(it,!why(it))}
-  else if(ghost){ghost.visible=false;if(!sel)hov.visible=false}
- }
- function editUp(e,tap){
-  if(drag){const it=drag.it;controls.enabled=true;it.obj.position.y=0;
-   if(drag.moved){const w=why(it);if(w){it.x=drag.ox;it.z=drag.oz;place(it);toast(w,1500)}else{saveLayout();bounce(it.obj)}}
-   drag=null;select(it);return}
-  if(!tap)return;setRay(e);
-  if(pickK){const c=cellAt();if(!c)return;const it=pickAnchor(c),w=why(it);if(w){toast(w,1500);return}
-   addItem(it,true);saveLayout();if(owned(pickK)-placedN(pickK)<=0){toast(`${josa(itemDef(pickK).name,'을','를')} 모두 놓았어요`,1400);setPick(null)}return}
-  if(!itemHit())select(null);
- }
- function rotateSel(){
-  if(pickK){pickR=(pickR+1)%4;setGhost(pickK);return}
-  if(!sel)return;const old=sel.r;sel.r=(sel.r+1)%4;
-  if(why(sel)){const [w,d]=dims(sel);sel.r=old;toast(w!==d?'돌릴 자리가 모자라요':'돌릴 수 없어요',1400);return}
-  place(sel);bounce(sel.obj,.12);showHover(sel,true);saveLayout();
- }
- function storeSel(){if(!sel)return;const it=sel;spark(V(it.obj.position.x,topY()+.4,it.obj.position.z),'#ffffff',14,1.2);decor.remove(it.obj);items=items.filter(o=>o!==it);select(null);saveLayout()}
- function editMode(on){
-  editing=on;controls.autoRotate=!on&&!reduce;gridM.visible=true;
-  anim(.35,k=>{gridM.material.opacity=on?k:1-k},()=>{gridM.visible=on});
-  if(on){prevCam=camMode;camMode='edit'}else{camMode='garden';setGhost(null);select(null);drag=null;controls.enabled=true;hov.visible=false}
-  layout();if(tree)frame(tree.userData,reduce);
- }
+ const D={sph:new T.SphereGeometry(1,14,10)};
+ let editing=false;
  // 나비: 정원 위를 천천히 맴돈다
  const flies=[];{const wg=new T.PlaneGeometry(.15,.12);wg.translate(.075,0,0);wg.rotateX(-Math.PI/2);
   ['#ffd23f','#ff9fc0','#ffffff','#9fd8ff','#ffb35c'].forEach((c,i)=>{const m=new T.MeshStandardMaterial({color:c,side:T.DoubleSide,roughness:.6,emissive:c,emissiveIntensity:.2});
    const b=new T.Group(),L=new T.Mesh(wg,m),R=new T.Mesh(wg,m);R.scale.x=-1;const body=new T.Mesh(D.sph,new T.MeshStandardMaterial({color:'#3a2a20'}));body.scale.set(.012,.012,.05);b.add(L,R,body);
    b.userData={L,R,ph:i*1.9,s:.16+i*.025,rx:2.6+i*.9,rz:2.2+(i%3)*1.1,lp:V(0,0,0)};world.add(b);flies.push(b)})}
+
+ /* 눈 (겨울) */
+ const SNN=700,snp=new Float32Array(SNN*3);{const r=rng(41);for(let i=0;i<SNN;i++){snp[i*3]=(r()-.5)*PLATE*1.3;snp[i*3+1]=topY()+r()*9;snp[i*3+2]=(r()-.5)*PLATE*1.3}}
+ const sng=new T.BufferGeometry();sng.setAttribute('position',new T.BufferAttribute(snp,3));
+ const snow=new T.Points(sng,new T.PointsMaterial({map:glowTex,color:'#ffffff',size:.12,transparent:true,depthWrite:false,opacity:.9}));snow.frustumCulled=false;world.add(snow);
+
+ /* 계절 */
+ function setSeason(k,animate){
+  const S=SEASONS[k],to={a:C(S.leaf),b:C(S.leaf2),mix:S.mix,plate:C(S.plate),mod:C(S.dark)};
+  const from={a:SU.uSeasonA.value.clone(),b:SU.uSeasonB.value.clone(),mix:SU.uSeasonMix.value,plate:plateMat.color.clone(),mod:modMat.color.clone()};
+  if(SU.uSeasonMix.value===0&&!animate){from.a.copy(to.a);from.b.copy(to.b)}
+  if(from.mix===0){from.a.copy(to.a);from.b.copy(to.b)}
+  const step=t=>{SU.uSeasonA.value.lerpColors(from.a,to.a,t);SU.uSeasonB.value.lerpColors(from.b,to.b,t);SU.uSeasonMix.value=lerp(from.mix,to.mix,t);plateMat.color.lerpColors(from.plate,to.plate,t);modMat.color.lerpColors(from.mod,to.mod,t)};
+  if(animate&&!reduce)anim(.9,k2=>step(k2*k2*(3-2*k2)));else step(1);
+  snow.visible=k==='winter';
+  if(animate)ripple();
+  if(tree){const sp=SP[tree.userData.species];fallMesh.material.color.set(k==='summer'?sp.fall:S.fall)}
+  if(animate&&tree&&k!=='summer'&&k!=='winter')for(let i=0;i<8;i++){const ud=tree.userData,a=Math.random()*7,r=Math.random()*ud.canopy.r*.8;dropLeaf(V(Math.cos(a)*r,baseY+ud.canopy.c.y+Math.random()*.6,Math.sin(a)*r))}
+ }
+
+ /* 마법: 나무를 누르면 나무가 살짝 출렁이고, 반짝임과 잎이 흩날리며, 땅의 타일이 물결친다 */
+ function ripple(){wave=reduce?-1:0;if(reduce)placeTiles()}
+ function magic(at){
+  ripple();
+  if(!tree)return;const ud=tree.userData,S=SEASONS[season];
+  spark(at||V(0,baseY+ud.height*.55,0),'#ffffff',40,1.8);
+  spark(V(0,baseY+ud.height*.6,0),S.leaf2,60,2.4);
+  if(!busy&&!reduce)anim(.9,k=>{const w=Math.sin(k*Math.PI*4)*(1-k)*.07;tree.scale.set(1+w,1-w,1+w)},()=>tree.scale.setScalar(1));
+  if(ud.stage>=3&&S.rate>0)for(let i=0;i<14;i++){const a=Math.random()*7,r=Math.random()*ud.canopy.r*.85;dropLeaf(V(Math.cos(a)*r,baseY+ud.canopy.c.y+Math.random()*.6,Math.sin(a)*r))}
+ }
 
  /* 테마 */
  const isDark=()=>{const t=document.documentElement.dataset.theme;if(t==='dark')return true;if(t==='light')return false;return matchMedia('(prefers-color-scheme: dark)').matches};
@@ -1279,7 +1020,6 @@ function init3D(){
   renderer.toneMappingExposure=n?1.15:1.08;
   ptU.uColor.value.set(n?'#d8ff8a':'#fffbe8');ptU.uSize.value=n?95:38;ptU.uAlpha.value=n?1:.75;motes.material.blending=n?T.AdditiveBlending:T.NormalBlending;motes.material.needsUpdate=true;
   stU.uAlpha.value=n?.9:0;
-  lampGlowMat.opacity=n?1:.3;lampBulbMat.emissiveIntensity=n?2.2:.6;
   clouds.children.forEach(s=>{s.material.color.set(n?'#2f4d78':'#ffffff');s.material.opacity=n?.5:.85});
  }
  theme();
@@ -1288,22 +1028,17 @@ function init3D(){
 
  /* 탭 판정 */
  const ray=new T.Raycaster(),ndc=new T.Vector2();let down=null;
- canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()};controls.autoRotate=false;if(editing)editDown(e)});
- canvas.addEventListener('pointermove',e=>{if(editing)editMove(e)});
- canvas.addEventListener('pointercancel',()=>{if(drag){drag.it.x=drag.ox;drag.it.z=drag.oz;drag.it.obj.position.y=0;place(drag.it);drag=null;controls.enabled=true}down=null});
+ canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()};controls.autoRotate=false});
+ canvas.addEventListener('pointercancel',()=>{down=null});
  let arT;
  canvas.addEventListener('pointerup',e=>{
-  clearTimeout(arT);if(!editing)arT=setTimeout(()=>{controls.autoRotate=!reduce&&!editing},6000);
+  clearTimeout(arT);arT=setTimeout(()=>{controls.autoRotate=!reduce},6000);
   const moved=down?Math.hypot(e.clientX-down.x,e.clientY-down.y):99,dt=down?performance.now()-down.t:999;down=null;
-  if(editing){editUp(e,moved<=8&&dt<=600);return}
   if(moved>8||dt>450)return;
   let best=null,bd=48;orbs.children.forEach(o=>{if(o.userData.flying)return;const s=screenOf(o);const d=Math.hypot(s.x-e.clientX,s.y-e.clientY);if(d<bd){bd=d;best=o}});
   if(best){collect(best);return}
   const rc=canvas.getBoundingClientRect();ndc.set((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1);ray.setFromCamera(ndc,camera);
-  if(tree&&!busy){const hit=ray.intersectObject(tree,true)[0];if(hit){anim(.45,k=>tree.scale.setScalar(1+Math.sin(k*Math.PI)*.04));spark(world.worldToLocal(hit.point.clone()),'#ffffff',10,1);for(let i=0;i<4;i++)dropLeaf(world.worldToLocal(hit.point.clone()));return}}
-  const it=itemHit();if(it){const d=itemDef(it.k);bounce(it.obj,.14);
-   if(d.tree){const t=G.trophies.filter(x=>x.species===d.tree),last=t[t.length-1];if(last)toast(`${d.name} 트로피<small>${dotDate(last.date)} 수확 · ${last.days}일 · ${t.length}번 완성</small>`)}
-   else spark(V(it.obj.position.x,topY()+(it.obj.userData.h||.5)*.7,it.obj.position.z),'#ffffff',8,.9);return}
+  if(tree&&!busy){const hit=ray.intersectObject(tree,true)[0];if(hit){magic(world.worldToLocal(hit.point.clone()));return}}
  });
  function dropLeaf(at){const f=fall.find(x=>!x.alive);if(!f)return;f.alive=true;f.p.copy(at).add(V((Math.random()-.5)*.4,0,(Math.random()-.5)*.4));f.t=0;f.v=.25+Math.random()*.25}
 
@@ -1317,7 +1052,7 @@ function init3D(){
  if(draco)loader.setDRACOLoader(draco);
  function prepGLB(scene){
   scene.traverse(o=>{if(!o.isMesh)return;o.castShadow=!/soil/i.test(o.name);o.receiveShadow=true;const m=o.material;
-   if(/leaves|fruit/i.test(o.name)&&!m.userData.sway){sway(m,.003);m.userData.sway=1}});
+   if(/leaves|fruit/i.test(o.name)&&!m.userData.sway){sway(m,.003,'local',/leaves/i.test(o.name));m.userData.sway=1}});
   const box=new T.Box3().setFromObject(scene),lb=new T.Box3();
   scene.traverse(o=>{if(o.isMesh&&/leaves/i.test(o.name))lb.expandByObject(o)});
   const cb=lb.isEmpty()?box:lb,ls=cb.getSize(V(0,0,0));
@@ -1330,7 +1065,6 @@ function init3D(){
    READY[k]=prepGLB(gltf.scene);
    const v=view||{species:G.species,stage:G.stage};
    if(!custom&&v.species===sp&&v.stage===st&&!busy){cur=null;show(sp,st,1,false)}
-   if(st===5)refreshTrees();
   },undefined,err=>{
    // wasm을 못 쓰는 환경이면 순수 JS 디코더로 한 번 더
    if(draco&&dracoType==='wasm'&&/draco|wasm|WebAssembly/i.test(String(err&&err.message||err))){dracoType='js';draco.dispose();draco.setDecoderConfig({type:'js'});want(sp,st,true)}
@@ -1339,24 +1073,6 @@ function init3D(){
  // 지금 소재를 먼저, 나머지는 천천히 받아 둔다
  function preload(){const order=[G.species,...Object.keys(SP).filter(k=>k!==G.species)];let i=0;const list=order.flatMap(sp=>[0,1,2,3,4,5].map(st=>[sp,st]));
   const next=()=>{if(i>=list.length)return;want(...list[i++]);setTimeout(next,i<6?60:400)};next()}
- function loadGLB(file){
-  $('glbMsg').textContent='불러오는 중…';
-  file.arrayBuffer().then(buf=>loader.parse(buf,'',gltf=>{
-   const root=gltf.scene,box=new T.Box3().setFromObject(root),size=box.getSize(V(0,0,0)),stage=view?view.stage:G.stage;let meshes=0;
-   if($('fit').checked&&size.y>0)root.scale.multiplyScalar(STAGES[stage].h/size.y);
-   const b2=new T.Box3().setFromObject(root),ctr=b2.getCenter(V(0,0,0));root.position.x-=ctr.x;root.position.z-=ctr.z;root.position.y-=b2.min.y;
-   root.traverse(o=>{if(o.isMesh){meshes++;o.castShadow=o.receiveShadow=true;if(/leaves|leaf|fruit/i.test(o.name)){o.material=o.material.clone();sway(o.material,.0045,'world')}}});
-   const wrap=new T.Group();wrap.add(root);const hh=new T.Box3().setFromObject(wrap).getSize(V(0,0,0)).y;
-   wrap.userData={height:hh,canopy:{c:V(0,hh*.6,0),r:Math.max(size.x,size.z)*.5},stage,custom:true,mats:[]};
-   custom=wrap;cur=null;const s=view||{species:G.species,stage:G.stage};show(s.species,s.stage,1,true);
-   $('glbMsg').textContent=`${file.name} 올림 · 메시 ${meshes}개 · 높이 ${hh.toFixed(2)}m`;$('glbClear').hidden=false;
-  },err=>{$('glbMsg').textContent='GLB를 읽지 못했어요. Draco 압축을 끄고 다시 내보내 보세요.';void err})).catch(()=>{$('glbMsg').textContent='파일을 읽지 못했어요.'});
- }
- $('glb').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadGLB(f);e.target.value=''});
- const drop=$('drop');['dragenter','dragover'].forEach(t=>addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
- ['dragleave','drop'].forEach(t=>addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
- addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f&&/\.(glb|gltf)$/i.test(f.name)){openTab('rules');loadGLB(f)}});
- $('glbClear').addEventListener('click',()=>{custom=null;cur=null;$('glbClear').hidden=true;$('glbMsg').textContent='';const s=view||{species:G.species,stage:G.stage};show(s.species,s.stage,view?1:ripeOf(G),true)});
 
  /* 루프 */
  const clock=new T.Clock();let elapsed=0;
@@ -1366,7 +1082,7 @@ function init3D(){
   const dt=Math.min(clock.getDelta(),.05);elapsed+=dt;U.uTime.value=elapsed;
   U.uBase.value=baseY;
   // 카메라 따라가기
-  if(camGoal.t<1){camGoal.t=Math.min(1,camGoal.t+dt*.9);controls.target.lerp(camGoal.target,.06);const off=camera.position.clone().sub(controls.target),d=off.length();if(camGoal.dir)off.normalize().lerp(camGoal.dir,Math.min(1,dt*5));off.setLength(lerp(d,camGoal.dist,.05));camera.position.copy(controls.target).add(off)}
+  if(camGoal.t<1){camGoal.t=Math.min(1,camGoal.t+dt*.9);controls.target.lerp(camGoal.target,.06);const off=camera.position.clone().sub(controls.target),d=off.length();if(camGoal.dir)off.normalize().lerp(camGoal.dir,Math.min(1,dt*(camMode==='qr'?3:5))).normalize();off.setLength(lerp(d,camGoal.dist,.05));camera.position.copy(controls.target).add(off)}
   controls.update();
   for(let i=anims.length-1;i>=0;i--){const a=anims[i];a.t+=dt;const k=Math.min(1,a.t/a.dur);a.fn(k);if(k>=1){anims.splice(i,1);a.done&&a.done()}}
   // 씨앗 빛
@@ -1377,22 +1093,24 @@ function init3D(){
   let any=false;for(let i=0;i<BN;i++){if(bl[i]<=0){ba[i]=0;continue}any=true;bl[i]-=dt*1.1;bv[i].y-=dt*1.2;bp[i*3]+=bv[i].x*dt;bp[i*3+1]+=bv[i].y*dt;bp[i*3+2]+=bv[i].z*dt;bv[i].multiplyScalar(.985);ba[i]=Math.max(0,bl[i])}
   if(any||bi){bgeo.attributes.position.needsUpdate=true;bgeo.attributes.alpha.needsUpdate=true}
   // 떨어지는 잎
-  if(tree&&tree.userData.stage>=3&&!reduce&&Math.random()<dt*(tree.userData.species==='cherry'||tree.userData.species==='ginkgo'?2.2:.6)){const ud=tree.userData,a=Math.random()*7,r=Math.random()*ud.canopy.r*.8;dropLeaf(V(Math.cos(a)*r,baseY+ud.canopy.c.y-.2+Math.random()*.6,Math.sin(a)*r))}
+  if(tree&&tree.userData.stage>=3&&!reduce&&Math.random()<dt*SEASONS[season].rate*(tree.userData.species==='cherry'||tree.userData.species==='ginkgo'?1.4:1)){const ud=tree.userData,a=Math.random()*7,r=Math.random()*ud.canopy.r*.8;dropLeaf(V(Math.cos(a)*r,baseY+ud.canopy.c.y-.2+Math.random()*.6,Math.sin(a)*r))}
   let fc=0;const m4=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),sc=new T.Vector3();
   fall.forEach(f=>{if(!f.alive)return;f.t+=dt;f.p.y-=f.v*dt;f.p.x+=Math.sin(f.t*1.7+f.r)*dt*.35+dt*.12;f.p.z+=Math.cos(f.t*1.3+f.r)*dt*.25;const gy=topY()+.02;if(f.p.y<gy){f.p.y=gy;f.v=0;if(f.t>9){f.alive=false;return}}e.set(f.t*1.3+f.r,f.t*.9,f.r);q.setFromEuler(e);sc.setScalar(f.s*(f.t>8?Math.max(0,9-f.t):1));m4.compose(f.p,q,sc);fallMesh.setMatrixAt(fc++,m4)});
   fallMesh.count=fc;fallMesh.instanceMatrix.needsUpdate=true;
   clouds.rotation.y=elapsed*.006;
+  if(wave>=0){wave+=dt;if(wave>1.8)wave=-1;placeTiles()}
+  // 눈
+  if(snow.visible){const p=snow.geometry.attributes.position;for(let i=0;i<SNN;i++){let y=p.getY(i)-dt*(.55+(i%7)*.08);if(y<topY())y+=9;p.setXYZ(i,p.getX(i)+Math.sin(elapsed*.7+i)*dt*.12,y,p.getZ(i)+Math.cos(elapsed*.6+i*1.3)*dt*.1)}p.needsUpdate=true}
   // 나비
   flies.forEach(b=>{const u=b.userData,t=elapsed*u.s*(reduce?.3:1)+u.ph,x=Math.sin(t)*u.rx,z=Math.sin(t*1.37+1)*u.rz,y=topY()+.55+Math.sin(t*2.3)*.25+Math.sin(elapsed*3+u.ph)*.05;
    b.rotation.y=Math.atan2(x-u.lp.x,z-u.lp.z);u.lp.set(x,y,z);b.position.copy(u.lp);const f=Math.sin(elapsed*(reduce?4:17)+u.ph)*.85;u.L.rotation.z=f;u.R.rotation.z=-f});
   renderer.render(scene,camera);
-  if(sel&&!$('selBar').hidden){tmpV.set(sel.obj.position.x,topY()+(sel.obj.userData.h||.5)+.25,sel.obj.position.z);tmpV.project(camera);const sb=$('selBar');sb.style.left=clamp((tmpV.x+1)/2*innerWidth,110,innerWidth-110)+'px';sb.style.top=Math.max(80,(1-tmpV.y)/2*innerHeight-8)+'px'}
  }
 
- return {show,syncOrbs,setTrophies:refreshTrees,layout,
-  edit:editMode,pick(k){pickR=0;select(null);setGhost(k)},rotateSel,storeSel,select,reloadLayout:loadLayout,burst:(lv)=>{if(!tree)return;const at=V(0,baseY+tree.userData.height*.5,0);spark(at,lv>2?'#ffd45c':'#fff3b0',lv>2?160:90,lv>2?3.6:2.6);if(lv>2)spark(at,'#ff9fc0',60,3)},
+ return {show,syncOrbs,setTrophies:()=>{},layout,
+  setSeason,magic,burst:(lv)=>{if(!tree)return;const at=V(0,baseY+tree.userData.height*.5,0);spark(at,lv>2?'#ffd45c':'#fff3b0',lv>2?160:90,lv>2?3.6:2.6);if(lv>2)spark(at,'#ff9fc0',60,3)},
   setCam(m){camMode=m;if(tree)frame(tree.userData,reduce)},
-  start(){layout();const s={species:G.species,stage:G.stage};show(s.species,s.stage,ripeOf(G),false);preload();syncOrbs(orbList());loadLayout();frame(tree.userData,false);loop()}};
+  start(){layout();setSeason(season,false);const s={species:G.species,stage:G.stage};show(s.species,s.stage,ripeOf(G),false);preload();syncOrbs(orbList());frame(tree.userData,false);loop()}};
 }
 
 /* ---------------- 시작 ---------------- */
@@ -1404,15 +1122,14 @@ async function start(data){
  }
  if(!state)state=data&&Array.isArray(data.days)&&data.days.length&&!data.live?data:defaultState();
  state.collected=state.collected||{voice:0,chat:0,attend:0};state.choices=state.choices||[];
- if(!state.live&&!Array.isArray(state.layout)){try{const l=JSON.parse(localStorage.getItem('garden.layout')||'null');state.layout=Array.isArray(l)?l:null}catch(e){state.layout=null}}
- G=compute();renderAll();snap();
+ G=compute();renderAll();renderSeason();snap();
  if(desk())openTab('today');
  try{
   if(!window.THREE||!THREE.OrbitControls)throw new Error('three');
   $('loadmsg').textContent='나무를 심고 있어요';
   three=init3D();three.start();$('loading').remove();
-  // 주소 끝 #apple 또는 #apple-6 으로 소재·단계를 바로 미리 보고, #edit 은 꾸미기를 바로 연다
-  const fromHash=()=>{if(location.hash==='#edit'){setEdit(true);return}const m=/^#([a-z]+)(?:-([1-6]))?$/.exec(location.hash);if(m&&SP[m[1]])setView({species:m[1],stage:m[2]?+m[2]-1:G.stage})};
+  // 주소 끝 #apple 또는 #apple-6 으로 소재·단계를 바로 미리 본다
+  const fromHash=()=>{const m=/^#([a-z]+)(?:-([1-6]))?$/.exec(location.hash);if(m&&SP[m[1]])setView({species:m[1],stage:m[2]?+m[2]-1:G.stage})};
   fromHash();addEventListener('hashchange',fromHash);
  }catch(e){console.error(e);$('loading').innerHTML='<b>3D를 불러오지 못했어요</b><span>브라우저의 WebGL 설정을 확인해 주세요. 경험치와 트로피 정보는 그대로 볼 수 있어요.</span>'}
 }
