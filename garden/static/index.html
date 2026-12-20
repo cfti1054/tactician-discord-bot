@@ -51,28 +51,35 @@ p{margin:0}
 .xpline b{font-family:Jua,sans-serif;font-weight:400;font-size:20px;color:var(--ink)}
 .acts{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .acts>*{pointer-events:auto}
-#camBtn{border:0;padding:10px 18px;min-height:48px;border-radius:99px;background:var(--card);box-shadow:var(--shadow);font-weight:700;pointer-events:auto}
-#camBtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #collect{display:flex;align-items:center;gap:10px;border:0;padding:10px 18px 10px 12px;min-height:48px;border-radius:99px;background:var(--card);box-shadow:var(--shadow);font-weight:700}
 #collect .orbs{display:flex}
 #collect .orbs i{width:14px;height:14px;border-radius:50%;margin-left:-4px;border:2px solid var(--card)}
 #collect[disabled]{opacity:.55;cursor:default}
 #collect b{font-family:Jua,sans-serif;font-weight:400;font-size:20px;color:var(--accent)}
 
-#pv{position:absolute;left:50%;transform:translateX(-50%);top:auto;bottom:150px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:14px;white-space:nowrap;max-width:calc(100% - 32px)}
+#pv{position:absolute;left:50%;transform:translateX(-50%);top:auto;bottom:88px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:14px;white-space:nowrap;max-width:calc(100% - 32px)}
 #pv[hidden]{display:none}
 #pv button{border:0;border-radius:99px;background:var(--bg);color:var(--ink);padding:8px 14px;min-height:40px;font-weight:700}
 
-#track{position:absolute;left:16px;right:16px;bottom:72px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:8px;max-width:720px;margin:0 auto}
-#track button{border:0;background:none;border-radius:14px;padding:6px 2px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);min-height:56px;position:relative}
-#track button svg{width:28px;height:28px}
-#track button span{font-size:13px;line-height:1.2;white-space:nowrap}
-#track button small{font-size:12px;opacity:.8;display:none}
-#track button.done{color:var(--leaf)}
-#track button.now{background:var(--soft);color:var(--ink)}
-#track button.now span{font-weight:700}
-#track button.view{box-shadow:inset 0 0 0 2px var(--leaf)}
-#track button:hover{background:var(--soft)}
+#track{position:absolute;left:12px;top:50%;transform:translateY(-50%);padding:10px 8px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 160px)}
+.xphead{text-align:center;line-height:1.15}
+.xphead b{display:block;font-family:Jua,sans-serif;font-weight:400;font-size:20px}
+.xphead small{display:block;font-size:12px;color:var(--muted)}
+.gauge{display:grid;grid-template-columns:12px auto;gap:6px;position:relative}
+.rail{position:relative;width:12px;margin:24px 0;border-radius:99px;background:var(--soft);overflow:hidden}
+.rail i{position:absolute;left:0;right:0;bottom:0;height:0;border-radius:99px;background:linear-gradient(0deg,var(--leaf),var(--leaf2));transition:height .6s cubic-bezier(.2,.8,.2,1)}
+#stages{display:flex;flex-direction:column-reverse;gap:4px}
+#stages button{border:0;background:none;border-radius:14px;padding:4px 6px;display:flex;align-items:center;gap:6px;color:var(--muted);height:48px;text-align:start}
+#stages button svg{width:26px;height:26px;flex:none}
+#stages button span{font-size:13px;line-height:1.2;white-space:nowrap;display:flex;flex-direction:column}
+#stages button small{font-size:12px;opacity:.8;display:none}
+#stages button.done{color:var(--leaf)}
+#stages button.now{background:var(--soft);color:var(--ink)}
+#stages button.now span{font-weight:700}
+#stages button.view{box-shadow:inset 0 0 0 2px var(--leaf)}
+#stages button:hover{background:var(--soft)}
+#panelToggle{display:none}
+#panel{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 
 #panel{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column-reverse}
 #tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--card);box-shadow:var(--shadow);padding:4px 8px max(4px,env(safe-area-inset-bottom))}
@@ -83,15 +90,21 @@ p{margin:0}
 .sec[hidden]{display:none}
 .close{display:inline-flex;float:right;border:0;background:var(--soft);border-radius:99px;min-width:44px;min-height:44px;align-items:center;justify-content:center;font-size:14px}
 
+@media (max-width:560px){#stages button span{display:none}#stages button{height:44px}.rail{margin:22px 0}.xphead b{font-size:16px}}
 @media (min-width:900px){
- #hud{right:396px}
- #track{left:16px;right:396px;bottom:16px}
- #track button small{display:block}
+ #hud{right:448px}
+ body.pclosed #hud{right:72px}
+ #track{left:16px;padding:12px 10px}
+ #stages button small{display:block}
+ #panelToggle{display:inline-flex;align-items:center;justify-content:center;position:absolute;top:16px;right:392px;width:48px;height:48px;border:0;border-radius:50%;background:var(--card);box-shadow:var(--shadow);font-size:22px;font-weight:700;transition:right .3s cubic-bezier(.2,.8,.2,1),transform .15s}
+ body.pclosed #panelToggle{right:16px}
+ body.pclosed #panel{transform:translateX(calc(100% + 24px));visibility:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s .3s}
  #panel{left:auto;top:16px;right:16px;bottom:16px;width:364px;flex-direction:column;border-radius:22px;overflow:hidden;background:var(--card);box-shadow:var(--shadow)}
  #tabs{box-shadow:none;border-bottom:1px solid var(--line);padding:6px}
  #sheet{display:block;flex:1;max-height:none;box-shadow:none;border-radius:0;background:none}
  .close{display:none}
- #pv{bottom:110px;left:calc(50% - 190px)}
+ #pv{bottom:24px;left:calc(50% - 190px)}
+ body.pclosed #pv{left:50%}
 }
 
 .rows{display:grid;gap:12px;margin-top:14px}
@@ -163,13 +176,11 @@ select{font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--
 #loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;color:var(--muted);font-size:15px}
 #loading b{display:block;font-family:Jua,sans-serif;font-weight:400;font-size:24px;color:var(--ink)}
 /* 버튼 눌림 */
-#collect,#camBtn,.btn,.season button{transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
-#collect:active,#camBtn:active,.btn:active,.season button:active{transform:scale(.94)}
+#collect,#panelToggle,.btn,.season button{transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
+#collect:active,#panelToggle:active,.btn:active,.season button:active{transform:scale(.94)}
 .season{display:flex;gap:4px;padding:4px;border-radius:99px;background:var(--card);box-shadow:var(--shadow)}
 .season button{border:0;border-radius:99px;min-height:40px;min-width:48px;padding:0 12px;background:transparent;font-weight:700;font-size:15px}
 .season button[aria-pressed=true]{background:var(--leaf);color:#fff}
-#tapHint{font-size:13px;color:var(--muted);background:var(--card);border-radius:99px;padding:4px 12px;box-shadow:var(--shadow)}
-@media (max-width:560px){#tapHint{display:none}}
 @media (prefers-reduced-motion:reduce){.fx{animation:none;opacity:0}.bar i,#toast{transition:none}}
 </style>
 </head>
@@ -181,14 +192,17 @@ select{font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--
 <header id="hud">
  <div class="acts">
  <div class="season" role="group" aria-label="계절" id="season"><button type="button" data-season="spring">봄</button><button type="button" data-season="summer">여름</button><button type="button" data-season="autumn">가을</button><button type="button" data-season="winter">겨울</button></div>
- <button id="camBtn" type="button" aria-pressed="false">내 나무 크게 보기</button>
- <span id="tapHint">나무를 눌러 보세요</span>
  </div>
 </header>
 
 <div id="pv" hidden><span id="pvText"></span><button id="pvExit" type="button">내 나무로</button></div>
 
-<nav id="track" class="card" aria-label="성장 단계"></nav>
+<nav id="track" class="card" aria-label="성장 단계와 경험치">
+ <div class="xphead"><b id="xpNow">0</b><small id="xpNext"></small></div>
+ <div class="gauge"><div class="rail" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="10000" id="xpRail"><i id="xpFill"></i></div><div id="stages"></div></div>
+</nav>
+
+<button id="panelToggle" type="button" aria-controls="panel" aria-expanded="true" aria-label="패널 닫기">›</button>
 
 <aside id="panel">
  <div id="tabs" role="tablist">
@@ -419,11 +433,17 @@ function trophySVG(sp,cls=''){
 
 /* ---------------- 화면 그리기 ---------------- */
 function renderTrack(){
-  $('track').innerHTML=STAGES.map((s,i)=>{
+  $('stages').innerHTML=STAGES.map((s,i)=>{
   const real=!view||view.species===G.species;
   const cls=[real&&i<G.stage?'done':'',real&&i===G.stage?'now':'',view&&i===view.stage?'view':''].join(' ');
-  return `<button type="button" class="${cls}" data-st="${i}" aria-label="${s.name} 단계 보기"><svg viewBox="0 0 32 32">${ICON[i]}</svg><span>${s.name}</span><small>${fmt(s.min)}</small></button>`;
+  return `<button type="button" class="${cls}" data-st="${i}" aria-label="${s.name} 단계 보기"><svg viewBox="0 0 32 32">${ICON[i]}</svg><span>${s.name}<small>${fmt(s.min)} XP</small></span></button>`;
  }).join('');
+ // 게이지: 단계 아이콘 사이를 같은 간격으로 보고, 지금 단계 안에서 얼마나 찼는지 이어 붙인다
+ const st=G.stage,lo=STAGES[st].min,hi=st<5?STAGES[st+1].min:HARVEST,frac=clamp((G.xp-lo)/(hi-lo));
+ $('xpFill').style.height=(st<5?(st+frac)/5*100:100)+'%';
+ $('xpRail').setAttribute('aria-valuenow',Math.round(G.xp));
+ $('xpNow').textContent=fmt(G.xp)+' XP';
+ $('xpNext').textContent=st<5?`다음 단계까지 ${fmt(hi-G.xp)}`:`수확까지 ${fmt(Math.max(0,HARVEST-G.xp))}`;
 }
 function renderHUD(){
  const sp=SP[G.species],st=STAGES[G.stage],nx=STAGES[G.stage+1];
@@ -510,13 +530,18 @@ $('sheetClose').addEventListener('click',()=>{$('panel').classList.remove('open'
 function setView(v){
  view=v&&!(v.species===G.species&&v.stage===G.stage)?v:null;custom=null;
  renderHUD();renderTrack();
- if(three){const s=view||{species:G.species,stage:G.stage};if(view)setCam('tree');three.show(s.species,s.stage,view?1:ripeOf(G),true)}
+ if(three){const s=view||{species:G.species,stage:G.stage};setCam(view?'tree':'garden');three.show(s.species,s.stage,view?1:ripeOf(G),true)}
 }
-$('track').addEventListener('click',e=>{const b=e.target.closest('[data-st]');if(b)setView({species:view?view.species:G.species,stage:+b.dataset.st})});
+$('stages').addEventListener('click',e=>{const b=e.target.closest('[data-st]');if(b)setView({species:view?view.species:G.species,stage:+b.dataset.st})});
 $('pvExit').addEventListener('click',()=>setView(null));
-// 첫 화면은 정원 전체, 버튼으로 가운데 내 나무를 크게
-function setCam(m){$('camBtn').setAttribute('aria-pressed',m==='tree');$('camBtn').textContent=m==='tree'?'정원 전체 보기':'내 나무 크게 보기';three&&three.setCam(m)}
-$('camBtn').addEventListener('click',()=>setCam($('camBtn').getAttribute('aria-pressed')==='true'?'garden':'tree'));
+// 미리보기는 나무를 크게, 내 나무로 돌아오면 정원 전체
+function setCam(m){three&&three.setCam(m)}
+// 데스크톱 오른쪽 패널 열고 닫기
+$('panelToggle').addEventListener('click',()=>{
+ const closed=document.body.classList.toggle('pclosed'),b=$('panelToggle');
+ b.setAttribute('aria-expanded',!closed);b.setAttribute('aria-label',closed?'패널 열기':'패널 닫기');b.textContent=closed?'‹':'›';
+ three&&three.layout();
+});
 
 /* ---------------- 계절 ----------------
    잎 색·땅 색·떨어지는 것(꽃잎, 잎, 낙엽, 눈)이 바뀐다. 처음엔 오늘 날짜의 계절 */
@@ -810,16 +835,6 @@ function init3D(){
   return {fg:merge(parts),sg:merge(stems)};
  }
 
- /* 이름표 */
- let signFont=false;document.fonts&&document.fonts.load('56px Jua').then(()=>{signFont=true}).catch(()=>{});
- function sign(spId){
-  const g=new T.Group(),wood=new T.MeshStandardMaterial({color:'#b98a5a',roughness:.85});
-  const post=new T.Mesh(new T.BoxGeometry(.035,.36,.035),wood);post.position.y=.13;post.castShadow=true;
-  const plank=new T.Mesh(new T.BoxGeometry(.4,.16,.025),wood);plank.position.y=.3;plank.castShadow=true;
-  const tex=canvasTex(320,128,(x,w,h)=>{x.fillStyle='#d7ab76';x.fillRect(0,0,w,h);x.strokeStyle='rgba(120,80,40,.25)';x.lineWidth=3;for(let i=0;i<6;i++){x.beginPath();x.moveTo(0,18+i*20);x.bezierCurveTo(w*.3,10+i*22,w*.6,26+i*18,w,16+i*21);x.stroke()}x.fillStyle='#4a2e1c';x.font=`${signFont?'64px Jua':'bold 54px sans-serif'}`;x.textAlign='center';x.textBaseline='middle';x.fillText(SP[spId].name,w/2,h/2+4)});
-  tex.anisotropy=4;const face=new T.Mesh(new T.PlaneGeometry(.38,.15),new T.MeshStandardMaterial({map:tex,roughness:.8}));face.position.set(0,.3,.0135);
-  g.add(post,plank,face);return g;
- }
 
  /* 섬 배치 */
  // 정원: 가운데 3×3은 지금 키우는 나무, 나머지 칸은 꾸미기
@@ -866,7 +881,6 @@ function init3D(){
  // 나무 크기 배율: 그룹째 키우고, 카메라·이슬·반짝임이 쓰는 높이·잎 둘레 값도 같이 늘린다
  const TS=2.5;
  const holder=new T.Group();holder.position.y=baseY;holder.scale.setScalar(TS);world.add(holder);
- const signHolder=new T.Group();signHolder.position.set(.62,topY()-.02,.42);signHolder.rotation.y=-.5;world.add(signHolder);
  // 구름
  const clouds=new T.Group();scene.add(clouds);
  for(let i=0;i<14;i++){const r=rng(90+i),a=i/14*Math.PI*2+r(),d=32+r()*26,y=i%3===0?-7-r()*5:2+r()*12;const m=new T.SpriteMaterial({map:cloudTex,transparent:true,depthWrite:false,opacity:.85,fog:true});const s=new T.Sprite(m);const w=10+r()*12;s.scale.set(w,w*.45,1);s.position.set(Math.cos(a)*d,y,Math.sin(a)*d);clouds.add(s)}
@@ -904,7 +918,7 @@ function init3D(){
  function placeTree(t){
   const u=t.userData;if(!u.scaled){u.scaled=true;u.height*=TS;if(u.canopy){u.canopy={c:u.canopy.c.clone().multiplyScalar(TS),r:u.canopy.r*TS}}}
   holder.add(t);tree=t;
-  signHolder.clear();if(t.userData.stage<=2&&!t.userData.custom){signHolder.add(sign(t.userData.species))}
+
   const sp=SP[t.userData.species];fallMesh.material.color.set(season==='summer'?sp.fall:SEASONS[season].fall);fallMesh.geometry.dispose();fallMesh.geometry=leafGeo(t.userData.stage>=4?(sp.leafShape==='oval'?'oval':sp.leafShape):'oval');
   fall.forEach(f=>f.alive=false);
   frame(t.userData,reduce);
@@ -928,8 +942,8 @@ function init3D(){
  const camGoal={target:V(0,1,0),dist:10,t:0,dir:null};
  function freeArea(){
   const W=innerWidth,H=innerHeight,top=$('hud').getBoundingClientRect().bottom,tr=$('track').getBoundingClientRect(),pr=$('panel').getBoundingClientRect();
-  let right=0,bottom=H-tr.top;if(desk())right=W-pr.left;else if($('panel').classList.contains('open'))bottom=H-pr.top;else bottom=Math.max(bottom,H-pr.top);
-  return {W,H,top,bottom,right,fw:(W-right)/W,fh:clamp((H-top-bottom)/H,.3,1)};
+  let right=0,bottom=0,left=tr.right;if(desk()){if(!document.body.classList.contains('pclosed'))right=W-pr.left}else bottom=H-pr.top;
+  return {W,H,top,bottom,left,right,fw:(W-left-right)/W,fh:clamp((H-top-bottom)/H,.3,1)};
  }
  let camMode='garden';
  function frame(ud,instant){
@@ -942,7 +956,7 @@ function init3D(){
  }
  function layout(){
   const f=freeArea();renderer.setSize(f.W,f.H,false);camera.aspect=f.W/f.H;
-  camera.setViewOffset(f.W,f.H,f.right/2,(f.bottom-f.top)/2,f.W,f.H);camera.updateProjectionMatrix();
+  camera.setViewOffset(f.W,f.H,(f.right-f.left)/2,(f.bottom-f.top)/2,f.W,f.H);camera.updateProjectionMatrix();
   if(tree)frame(tree.userData,false);
  }
  addEventListener('resize',layout);
@@ -969,13 +983,7 @@ function init3D(){
  }
  function fx(text,x,y){const d=document.createElement('div');d.className='fx';d.textContent=text;d.style.left=x+'px';d.style.top=y+'px';$('labels').appendChild(d);setTimeout(()=>d.remove(),1200)}
 
- const D={sph:new T.SphereGeometry(1,14,10)};
  let editing=false;
- // 나비: 정원 위를 천천히 맴돈다
- const flies=[];{const wg=new T.PlaneGeometry(.15,.12);wg.translate(.075,0,0);wg.rotateX(-Math.PI/2);
-  ['#ffd23f','#ff9fc0','#ffffff','#9fd8ff','#ffb35c'].forEach((c,i)=>{const m=new T.MeshStandardMaterial({color:c,side:T.DoubleSide,roughness:.6,emissive:c,emissiveIntensity:.2});
-   const b=new T.Group(),L=new T.Mesh(wg,m),R=new T.Mesh(wg,m);R.scale.x=-1;const body=new T.Mesh(D.sph,new T.MeshStandardMaterial({color:'#3a2a20'}));body.scale.set(.012,.012,.05);b.add(L,R,body);
-   b.userData={L,R,ph:i*1.9,s:.16+i*.025,rx:2.6+i*.9,rz:2.2+(i%3)*1.1,lp:V(0,0,0)};world.add(b);flies.push(b)})}
 
  /* 눈 (겨울) */
  const SNN=700,snp=new Float32Array(SNN*3);{const r=rng(41);for(let i=0;i<SNN;i++){snp[i*3]=(r()-.5)*PLATE*1.3;snp[i*3+1]=topY()+r()*9;snp[i*3+2]=(r()-.5)*PLATE*1.3}}
@@ -1101,9 +1109,6 @@ function init3D(){
   if(wave>=0){wave+=dt;if(wave>1.8)wave=-1;placeTiles()}
   // 눈
   if(snow.visible){const p=snow.geometry.attributes.position;for(let i=0;i<SNN;i++){let y=p.getY(i)-dt*(.55+(i%7)*.08);if(y<topY())y+=9;p.setXYZ(i,p.getX(i)+Math.sin(elapsed*.7+i)*dt*.12,y,p.getZ(i)+Math.cos(elapsed*.6+i*1.3)*dt*.1)}p.needsUpdate=true}
-  // 나비
-  flies.forEach(b=>{const u=b.userData,t=elapsed*u.s*(reduce?.3:1)+u.ph,x=Math.sin(t)*u.rx,z=Math.sin(t*1.37+1)*u.rz,y=topY()+.55+Math.sin(t*2.3)*.25+Math.sin(elapsed*3+u.ph)*.05;
-   b.rotation.y=Math.atan2(x-u.lp.x,z-u.lp.z);u.lp.set(x,y,z);b.position.copy(u.lp);const f=Math.sin(elapsed*(reduce?4:17)+u.ph)*.85;u.L.rotation.z=f;u.R.rotation.z=-f});
   renderer.render(scene,camera);
  }
 
