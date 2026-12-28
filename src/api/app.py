@@ -6,7 +6,7 @@ from discord.ext import commands
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
 
-from api.routes import attendance
+from api.routes import attendance, garden as garden_routes, site_accounts
 from api.schemas import HealthResponse
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -20,6 +20,9 @@ def create_app(bot: commands.Bot) -> FastAPI:
     )
     app.state.bot = bot
     app.include_router(attendance.router, prefix="/api/v1")
+    # 정원 페이지만 쓰는 API라 /docs에는 보이지 않게 한다
+    app.include_router(garden_routes.router, prefix="/api/v1", include_in_schema=False)
+    app.include_router(site_accounts.router, prefix="/api/v1")
 
     @app.get("/health", response_model=HealthResponse, tags=["health"])
     async def health() -> HealthResponse:
@@ -50,4 +53,5 @@ def create_app(bot: commands.Bot) -> FastAPI:
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
+    # 나무 정원 페이지는 별도 서비스(garden/)가 내주고, 여기서는 /api/v1/garden 데이터만 맡는다.
     return app

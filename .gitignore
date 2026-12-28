@@ -41,3 +41,7 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Blender 작업 파일 (tools/garden/build_trees.py로 다시 만들 수 있음, 약 28MB)
+tools/garden/*.blend
+tools/garden/*.blend1

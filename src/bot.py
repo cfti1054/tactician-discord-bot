@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from activity_tracker import setup_activity_tracker
 from command_toggles import setup_command_toggles
+from site_accounts import setup_site_accounts
 from steam import setup_steam_deals
 from team import setup_team_formation
 from tft import setup_tft_digest
@@ -223,6 +224,7 @@ async def setup_hook():
     await setup_tft_digest(bot, guild_id=GUILD_ID)
     await setup_steam_deals(bot, guild_id=GUILD_ID)
     await setup_team_formation(bot, guild_id=GUILD_ID)
+    await setup_site_accounts(bot, guild_id=GUILD_ID)
 
 
 bot.setup_hook = setup_hook
@@ -294,6 +296,7 @@ async def help_command(interaction: discord.Interaction):
             "**⚔️ 내전·팀** `/팀정하기` `/티어등록` `/내전랭킹` `/내전전적`\n"
             "**📢 공지·서버** `/공지` `/공지설정` `/멤버목록` `/채팅삭제` `/명령설정`\n"
             "**📊 활동·출석** `/출석조회` `/활동통계` `/활동현황채널`\n"
+            "**🌳 나무 정원** `/정원` — 내 활동으로 자라는 3D 나무\n"
             "**🎮 게임 소식** `/tft패치` `/tft소식` `/스팀할인`"
         ),
         color=discord.Color.gold(),

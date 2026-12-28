@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>먼종별 계정 발급 검증 결과 및 수정 기준</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #eef3f6;
+      --paper: #fff;
+      --ink: #172d3b;
+      --muted: #465f6c;
+      --line: #d7e2e8;
+      --blue: #194f79;
+      --soft: #f1f6f8;
+      --high-ink: #862d29;
+      --high-bg: #fceeea;
+      --medium-ink: #73521a;
+      --medium-bg: #fff4dc;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 16px/1.7 system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    a { color: var(--blue); text-underline-offset: .17em; }
+    a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .page { max-width: 1050px; margin: 0 auto; padding: 26px 22px 58px; }
+    header {
+      background: #18364b;
+      color: #fff;
+      border-radius: 14px 14px 0 0;
+      padding: clamp(24px, 5vw, 44px);
+    }
+    header p { margin: .75em 0 0; color: #e2edf3; max-width: 67ch; }
+    h1, h2, h3 { margin: 0; line-height: 1.36; }
+    h1 { font-size: clamp(1.65rem, 4vw, 2.45rem); letter-spacing: -.035em; }
+    h2 { font-size: clamp(1.25rem, 2.5vw, 1.62rem); letter-spacing: -.025em; }
+    h3 { font-size: 1.02rem; }
+    nav {
+      padding: 10px clamp(18px, 5vw, 44px);
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-top: 0;
+    }
+    nav ul { display: flex; flex-wrap: wrap; gap: 3px 19px; margin: 0; padding: 0; list-style: none; }
+    nav a { display: block; padding: 4px 0; font-size: .92rem; font-weight: 650; }
+    main {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-top: 0;
+      border-radius: 0 0 14px 14px;
+      padding: 0 clamp(18px, 5vw, 44px) 24px;
+    }
+    section { padding-block: 25px; border-bottom: 1px solid var(--line); }
+    section:last-child { border-bottom: 0; }
+    p { margin: .62em 0; }
+    h2 + p { margin-top: .7em; }
+    .table-wrap { margin: 12px 0 0; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+    th, td { padding: 9px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+    thead th { background: var(--soft); }
+    .priority { display: inline-block; border-radius: 4px; padding: 0 7px; font-size: .86rem; font-weight: 730; }
+    .high { background: var(--high-bg); color: var(--high-ink); }
+    .medium { background: var(--medium-bg); color: var(--medium-ink); }
+    .issue-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
+    dl { margin: 14px 0 8px; }
+    dt { font-weight: 700; margin-top: .7em; }
+    dd { margin: .14em 0 0; }
+    .acceptance { margin-top: 13px; padding: 10px 14px; background: var(--soft); border-left: 3px solid var(--blue); }
+    .acceptance p { margin: 3px 0 0; }
+    .sources { color: var(--muted); font-size: .89rem; }
+    code {
+      padding: .05em .24em;
+      border-radius: 4px;
+      background: var(--soft);
+      font: .9em "Cascadia Mono", Consolas, ui-monospace, monospace;
+    }
+    @media (max-width: 640px) {
+      .page { padding: 0; }
+      header, main { border-radius: 0; }
+      main, nav { border-inline: 0; }
+      th, td { padding: 6px 8px; }
+    }
+    @media print {
+      body, header, main { background: #fff; color: #171717; }
+      body { font-size: 10.5pt; }
+      header p { color: #333; }
+      header, main, .page { padding: 0; border: 0; }
+      nav { display: none; }
+      section { padding-block: 12pt; }
+      h1, h2, h3, dt, thead { break-after: avoid; }
+      tr, .acceptance { break-inside: avoid; }
+      thead { display: table-header-group; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <h1>먼종별 계정 발급 검증 결과 및 수정 기준</h1>
+      <p>기본 발급 흐름과 저장소 테스트 127개를 통과했다. 추가 검증에서는 권한 회수, 비밀번호 재발급, 공용 패널 복구에서 세 가지 문제가 재현됐다. 배포 전에는 권한 회수 문제를 우선 처리한다.</p>
+    </header>
+    <nav aria-label="검증 보고서 목차">
+      <ul>
+        <li><a href="#summary">검증 요약</a></li>
+        <li><a href="#revocation">권한 회수</a></li>
+        <li><a href="#password-reset">비밀번호 재발급</a></li>
+        <li><a href="#panel">공용 패널</a></li>
+        <li><a href="#scope">검증 범위</a></li>
+      </ul>
+    </nav>
+    <main>
+      <section id="summary">
+        <h2>검증 요약</h2>
+        <div class="table-wrap">
+          <table aria-label="확인된 문제와 우선순위">
+            <thead>
+              <tr><th scope="col">우선순위</th><th scope="col">문제</th><th scope="col">재현 결과</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="priority high">높음</span></td><th scope="row"><a href="#revocation">권한 회수 이후 계정 안내</a></th><td>회수한 계정의 사용 가능 상태가 복구됐고 비밀번호가 표시됐다.</td></tr>
+              <tr><td><span class="priority medium">중간</span></td><th scope="row"><a href="#password-reset">재발급 결과 순서 뒤바뀜</a></th><td>마지막에 표시된 비밀번호가 DB의 현재 해시와 일치하지 않았다.</td></tr>
+              <tr><td><span class="priority medium">중간</span></td><th scope="row"><a href="#panel">공용 패널 중복 게시</a></th><td>메시지 게시 후 DB 저장에 실패한 건을 재시도하자 안내 메시지가 두 개 생성됐다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="revocation">
+        <div class="issue-heading">
+          <h2>진행 중인 계정 조회가 역할 회수를 되돌림</h2>
+          <span class="priority high">높음</span>
+        </div>
+        <dl>
+          <dt>발생 조건과 원인</dt>
+          <dd>버튼 클릭 후 처리 대기 중에 사이트회원 역할이 회수됐다. 역할 변경 처리가 DB에 <code>eligible=false</code>를 저장한 뒤, 버튼 처리에서 클릭 당시의 멤버 정보를 사용해 계정 상태를 다시 갱신했다.</dd>
+          <dt>실제 결과와 영향</dt>
+          <dd>임시 PostgreSQL에서 계정이 <code>eligible=true</code>로 돌아갔고, 비공개 응답에 최초 비밀번호가 표시됐다. 사이트가 이 상태를 조회하면 회수된 계정을 다시 이용 가능한 것으로 반영할 수 있다.</dd>
+          <dt>수정 방향</dt>
+          <dd>개인 안내 조회와 권한 갱신을 분리한다. 역할 부여·회수 이벤트와 최신 멤버 확인을 권한의 근거로 사용한다. 기존 계정의 회수 상태를 클릭 시점에 수신한 역할 정보로 덮어쓰지 않도록 하고, 최초 발급이 필요한 경우와 비밀번호 표시 직전에는 현재 자격을 확인한다.</dd>
+        </dl>
+        <div class="acceptance">
+          <h3>재검증 통과 기준</h3>
+          <p>버튼 처리 중 역할 회수를 완료한 시나리오에서 DB의 <code>eligible=false</code>가 유지된다. 개인 응답은 역할 필요 안내만 표시하고, 사이트 조회 API도 회수 상태를 반환한다. 관리자가 역할을 다시 부여하면 같은 계정 ID를 사용한다.</p>
+        </div>
+        <p class="sources">관련 코드 <a href="../src/site_accounts/cog.py">cog.py 235행의 show_account</a> / <a href="../src/site_accounts/store.py">store.py 146행의 프로필 갱신</a></p>
+      </section>
+
+      <section id="password-reset">
+        <div class="issue-heading">
+          <h2>마지막에 표시된 재발급 비밀번호가 무효</h2>
+          <span class="priority medium">중간</span>
+        </div>
+        <dl>
+          <dt>발생 조건과 원인</dt>
+          <dd>같은 계정의 서로 다른 재발급 확인 요청 두 건이 겹쳤다. 각 요청은 독립적으로 해시를 갱신했고, Discord 응답 도착 순서는 DB 갱신 순서와 달랐다.</dd>
+          <dt>실제 결과와 영향</dt>
+          <dd>두 요청 모두 새 비밀번호를 표시했다. 앞선 갱신의 응답이 나중에 표시되자 사용자가 마지막에 확인한 비밀번호와 DB의 현재 해시가 일치하지 않았다.</dd>
+          <dt>수정 방향</dt>
+          <dd>재발급 확인을 열 때 계정의 비밀번호 변경 버전을 함께 기록한다. DB는 같은 버전의 재발급 중 한 건만 갱신에 성공하도록 처리한다. 먼저 변경된 상태를 발견한 요청에는 새 비밀번호 대신 최신 상태를 확인하라는 안내를 표시한다.</dd>
+        </dl>
+        <div class="acceptance">
+          <h3>재검증 통과 기준</h3>
+          <p>같은 버전으로 재발급을 동시에 확인하고 응답 순서를 바꿔도 성공 안내는 한 건만 표시된다. 안내된 비밀번호는 DB의 현재 해시로 검증된다.</p>
+        </div>
+        <p class="sources">관련 코드 <a href="../src/site_accounts/cog.py">cog.py 274행의 reissue</a> / <a href="../src/site_accounts/store.py">store.py 203행의 set_password</a></p>
+      </section>
+
+      <section id="panel">
+        <div class="issue-heading">
+          <h2>DB 저장 실패 뒤 공용 안내가 중복 게시됨</h2>
+          <span class="priority medium">중간</span>
+        </div>
+        <dl>
+          <dt>발생 조건과 원인</dt>
+          <dd>Discord에 공용 안내 메시지는 게시됐지만 DB에 해당 메시지 ID를 저장하는 단계에서 오류가 났다. 첫 메시지는 채널에 남았고, 관리자 명령을 다시 실행했을 때 봇 DB에는 재사용할 메시지 ID가 없었다.</dd>
+          <dt>실제 결과와 영향</dt>
+          <dd>재시도에서 새 메시지를 게시해 같은 채널에 안내가 두 개 남을 수 있었다. 최종 DB에 연결된 메시지는 두 번째 메시지였다.</dd>
+          <dt>수정 방향</dt>
+          <dd>DB 저장이 실패한 것이 확인되면 방금 게시한 메시지를 정리한다. 처리 결과가 불확실하면 저장된 메시지 ID를 먼저 확인하고, 이미 연결된 경우 그 메시지를 재사용한다. 정리에 실패한 메시지는 채널 ID와 메시지 ID를 운영 로그에 남겨 확인할 수 있게 한다.</dd>
+        </dl>
+        <div class="acceptance">
+          <h3>재검증 통과 기준</h3>
+          <p>메시지 게시 직후 DB 저장 오류를 한 번 발생시킨 뒤 관리자 명령을 재시도한다. 채널에 공용 안내 한 개가 남고, 그 메시지 ID와 DB의 패널 ID가 일치한다. 재시작 후에도 같은 버튼이 작동한다.</p>
+        </div>
+        <p class="sources">관련 코드 <a href="../src/site_accounts/cog.py">cog.py 336행의 _publish_panel</a></p>
+      </section>
+
+      <section id="scope">
+        <h2>검증 범위와 통과한 항목</h2>
+        <p>저장소의 <code>unittest</code> 전체 127개를 임시 PostgreSQL에서 실행해 통과했다. 추가 정상 흐름 검증에서는 역할 부여, 계정 저장, ‘나만 보기’ 최초 비밀번호 표시, 해시만 포함된 API 응답, 순차적인 역할 회수를 확인했다. 위 세 문제는 별도 추가 시나리오에서 재현했다.</p>
+        <p>현재 설계서의 발급완료는 <strong>봇 DB에 계정이 저장된 상태</strong>다. 그 시점부터 비공개 안내를 볼 수 있으며 사이트 반영은 이후 조회에 따른다. 사이트 등록 완료 확인을 도입하려면 사이트의 완료 신호를 연동 계약에 추가해야 한다.</p>
+        <p>Discord 응답은 로컬 테스트에서 모의 처리했다. 먼종별 사이트의 실제 로그인, 기존 OAuth 계정 연결, 비밀번호 재발급 후 이전 세션 종료는 사이트 코드와 테스트 환경에서 검증해야 한다.</p>
+        <p class="sources">검토 기준 <a href="site-account-channel-design.html#flow">현재 계정 발급 설계서</a> / <a href="../tests/test_site_accounts.py">저장소 계정 발급 테스트</a></p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

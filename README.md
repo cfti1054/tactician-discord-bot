@@ -26,6 +26,9 @@ TFT·Steam 알림 상태 파일(`tft_digest.json`, `steam_digest.json`)은 봇�
 - `GUILD_ID` — optional (faster slash-command sync; also limits REST API access to that server)
 - `API_KEY` — required for REST API (`Authorization: Bearer <API_KEY>`)
 - `PORT` — REST API port (default `8000`; Railway injects this automatically)
+- `GARDEN_SECRET` — optional (나무 정원 개인 링크 서명 키. 없으면 `API_KEY`를 씀. 바꾸면 이전 링크는 모두 무효)
+- `GARDEN_URL` — `/정원`을 쓰려면 필요 (별도 정원 서비스의 공개 주소, 예: `https://garden-xxx.up.railway.app/`)
+- `SITE_ACCOUNT_*` — optional (사이트 계정 발급, [아래](#사이트-계정-발급-먼종별) 참고)
 - `CONFIG_FILE` — optional (공지·멤버목록·명령 역할 설정 JSON 경로)
 - `ACTIVITY_FILE`, `TFT_DIGEST_FILE`, `STEAM_DIGEST_FILE`, `SCRIM_FILE` — optional (데이터 파일 경로, `SCRIM_FILE`은 내전 티어·포인트·경기 기록)
 
@@ -76,6 +79,7 @@ Volume 연결 후 **한 번 재배포**하고, TFT·Steam 알림 채널은 Disco
 | `/활동통계` | 서버 전체 활동 CSV | 서버 관리 |
 | `/활동현황채널 [채널]` | 오늘 활동 현황판 자동 갱신 채널 지정, 비우면 끔 | 서버 관리 |
 | `/명령설정` | 슬래시 명령별 사용 가능 역할 지정 | 서버 관리 |
+| `/계정발급채널 채널` | 사이트 계정 확인 채널 등록 | 서버 관리 |
 
 ### 활동 현황판
 
@@ -190,6 +194,51 @@ Steam 스토어([특가 목록](https://store.steampowered.com/search/?specials=
 
 처음 채널을 설정하면 현재 할인 목록을 보여 주고, 이후에는 **새로 감지된 할인**만 알립니다. 겨울·여름·설 등 **대형 시즌 세일**이 시작되면 별도 공지를 한 번 올리고, 세일 기간 중에는 개별 할인 알림을 잠시 쉽니다. 확인 주기는 기본 60분(`STEAM_POLL_MINUTES`)입니다.
 
+## 사이트 계정 발급 (먼종별)
+
+서버 역할이 하나라도 있는 멤버에게(어떤 역할이든, `@everyone` 제외) 봇이 사이트 로그인용 ID·PW를 발급합니다. 사이트는 발급 목록을 **읽기만** 하고 봇에 아무 정보도 보내지 않습니다. 설계: `docs/site-account-channel-design.html`
+
+- 첫 역할을 받으면 바로 **발급완료**. 이미 역할이 있는 멤버는 봇이 시작할 때 한꺼번에 발급합니다.
+- 멤버가 안내 채널의 **[내 계정 확인]**을 처음 누르면 ID와 PW가 본인에게만 보입니다. PW는 이때 한 번만 표시되고, DB에는 Argon2id 해시만 남습니다. 잊으면 **[비밀번호 재발급]**을 누릅니다. 새 PW는 같은 메시지에서 바뀝니다.
+- 역할이 모두 없어지거나 서버를 나가면 계정은 남고 `eligible`만 `false`가 됩니다. 봇이 놓친 변경은 10분마다 다시 맞춥니다.
+
+| 명령 | 설명 | 권한 |
+|------|------|------|
+| `/계정발급채널 채널` | 멤버가 계정을 확인할 채널을 등록하고 안내 메시지를 올려 고정. 같은 채널이면 메시지를 갱신하고, 다른 채널이면 옮김 | 서버 관리 |
+
+### Railway 설정
+
+1. 봇과 같은 프로젝트에서 **Create(+ New) → Database → PostgreSQL**을 추가합니다. 테이블은 봇이 처음 연결할 때 만듭니다.
+2. **봇 서비스** → Variables에 아래를 넣고 배포합니다. `Postgres`는 DB 서비스 이름과 같아야 합니다.
+
+```env
+SITE_ACCOUNT_DB_DSN=${{Postgres.DATABASE_URL}}
+SITE_ACCOUNT_SITE_ORIGIN=https://meonjongbyeol.vercel.app/
+SITE_ACCOUNT_SYNC_KEY=<무작위 키>
+```
+
+3. `GUILD_ID`가 없으면 `SITE_ACCOUNT_GUILD_ID`도 넣습니다. 키는 `python -c "import secrets; print(secrets.token_urlsafe(32))"`로 만듭니다.
+4. 배포 로그에 `사이트 계정 모듈 로드 완료`와 `사이트 계정 동기화 완료`가 나오면 Discord에서 `/계정발급채널 #채널`을 실행합니다. `사이트 계정 모듈 꺼짐`이 나오면 뒤에 적힌 변수를 확인합니다.
+5. 사이트 제작자에게 봇의 공개 주소(`https://<봇 도메인>`)와 `SITE_ACCOUNT_SYNC_KEY`를 안전하게 전달합니다. DB 주소는 전달하지 않습니다.
+
+PC에서 실행할 때는 내부 주소로 접속할 수 없으므로 Postgres 서비스의 `DATABASE_PUBLIC_URL`이나 별도 로컬 DB를 씁니다. 운영 DB에 로컬 봇을 연결하면 실제 계정이 바뀌므로 주의하세요.
+
+### 로그인 테스트 페이지
+
+배포한 봇이 발급한 ID·PW로 직접 로그인해 보고, 사이트에 API로 전달되는 내용을 확인하는 페이지입니다. 배포된 봇의 조회 API만 읽고, 화면은 실행한 PC에서만 열립니다. 시도 횟수 제한 같은 보호가 없으므로 실제 사이트에 그대로 쓰지 않습니다.
+
+1. PC의 `.env`에 아래 두 값을 넣습니다. 키는 Railway 봇 서비스에 넣은 값과 같아야 합니다.
+
+```env
+SITE_ACCOUNT_BOT_API_ORIGIN=https://<봇 도메인>
+SITE_ACCOUNT_SYNC_KEY=<Railway에 넣은 키>
+```
+
+2. `pip install -r requirements.txt`를 한 번 실행합니다.
+3. `python tools/site_login/server.py`를 실행하고 `http://127.0.0.1:8090`을 엽니다.
+
+`SITE_ACCOUNT_BOT_API_ORIGIN`을 비우면 같은 PC에서 실행 중인 봇에 연결합니다.
+
 ## 사용법 페이지
 
 봇과 함께 뜨는 웹 서버가 명령어 사용법 페이지를 보여 줍니다. 인증 없이 누구나 열 수 있습니다.
@@ -204,6 +253,36 @@ Steam 스토어([특가 목록](https://store.steampowered.com/search/?specials=
 - Railway: 서비스 Settings → Networking → **Generate Domain**으로 공개 주소를 만들어야 외부에서 열립니다.
 - 봇 프로필에 링크 걸기: Developer Portal → General Information → **Description**에 `https://<도메인>/guide`를 적으면, 디스코드에서 봇을 클릭했을 때 소개 글의 링크로 보입니다.
 
+### 나무 정원 (`/정원`)
+
+정원 페이지는 봇과 **따로 띄우는 서비스**(`garden/` 폴더)입니다. 정원 서버는 페이지·나무 모델을 내주고, `/api/v1/garden/*` 요청은 Railway 내부망으로 봇에 넘깁니다. 활동 기록은 봇에만 있어서 정원 서버는 데이터를 갖지 않습니다.
+
+```
+브라우저 ──▶ 정원 서비스 (공개 도메인)
+              ├ /                  페이지·GLB 모델·Draco 디코더 (garden/static)
+              └ /api/v1/garden/*  ──내부망──▶ 봇 서비스 (activity.json, 음성 시간)
+```
+
+Railway에 정원 서비스 추가:
+
+1. 같은 프로젝트에서 **New → GitHub Repo**로 이 저장소를 한 번 더 연결하고, Settings → **Root Directory**를 `garden`으로 지정합니다 (`garden/railway.json`이 `python server.py`로 시작하고 `/health`로 상태를 확인).
+2. 정원 서비스 Variables: `BOT_API_URL=http://${{<봇 서비스 이름>.RAILWAY_PRIVATE_DOMAIN}}:${{<봇 서비스 이름>.PORT}}`
+   (봇 서비스에 `PORT` 변수가 없으면 `8000`처럼 숫자로 적고, 봇 서비스 Variables에도 같은 `PORT`를 넣습니다.)
+3. 정원 서비스 Settings → Networking → **Generate Domain**으로 공개 주소를 만듭니다.
+4. 봇 서비스 Variables: `GARDEN_URL=https://<정원 서비스 도메인>/`, 필요하면 `GARDEN_SECRET`.
+5. 봇 서비스 Settings → **Watch Paths**에 `/src/**`, `/requirements.txt`, `/Procfile`를 넣으면 정원 파일만 바뀔 때 봇이 다시 배포되지 않습니다 (정원 서비스는 `/garden/**`).
+
+두 서버 모두 IPv4·IPv6를 함께 받도록 열어 내부망(IPv6)과 외부 접속을 모두 받습니다. 로컬에서는 봇을 띄운 뒤 `cd garden && BOT_API_URL=http://127.0.0.1:8000 PORT=8080 python server.py`로 열고 `http://127.0.0.1:8080/`에 접속합니다.
+
+- 멤버가 `/정원`을 입력하면 본인 전용 링크(`<GARDEN_URL>#me=<키>`)를 버튼으로 받습니다. 키는 서버·멤버 ID에 HMAC 서명을 붙인 값이라, 그 멤버 한 명의 기록만 볼 수 있습니다.
+- 페이지는 `GET /api/v1/garden/me`(헤더 `X-Garden-Token`)로 날짜별 기록을 받고, 지금 음성 채널에 있는 시간도 오늘 칸에 더합니다. 1분마다 다시 받아 경험치를 갱신하고, 오늘 경험치는 바로 나무에 쌓입니다.
+- 수확 후 고른 씨앗은 `PUT /api/v1/garden/me/state`로 `activity.json`의 `_garden`에 저장합니다 (기기를 바꿔도 이어짐).
+- **마법 나무 화면**: 하늘에 뜬 섬 위 타일 모자이크 땅에 나무(기본 크기의 2.5배)가 자랍니다. 봄·여름·가을·겨울 버튼으로 잎 색·타일 색·떨어지는 꽃잎·잎·낙엽이 바뀌고 겨울엔 눈이 내립니다(처음엔 오늘 날짜의 계절, 고른 계절은 브라우저 `localStorage`의 `garden.season`). 나무를 누르면 나무가 출렁이고 타일이 바깥으로 물결칩니다.
+- 오른쪽 패널은 오늘·명예의 전당 탭만 있습니다 (정원 꾸미기·이슬 모으기·성장 규칙·데모 탭은 없앰).
+- 경험치: 음성 1분 = 1 XP(마이크 끈 시간 0.3배, 하루 240), 채팅 1개 = 2 XP(하루 60개), 출석 30 XP, 연속 출석 하루 +5(최대 +50). 열매나무에서 10,000 XP면 수확해 트로피.
+- 링크 없이 열면 예시 데이터로 보여 줍니다. 예전 `/garden/` 주소는 정원 서비스의 `/`로 넘어갑니다.
+- 나무 모델은 `tools/garden/build_trees.py`(Blender)로 만들어 `garden/static/models/`에 둡니다.
+
 ## REST API
 
 Base URL 예: `http://localhost:8000` 또는 Railway Public URL.
@@ -214,6 +293,7 @@ Base URL 예: `http://localhost:8000` 또는 Railway Public URL.
 | `GET` | `/api/v1/guilds/{guild_id}/attendance-report` | Bearer | 기간별 전체 멤버 출결 (일별 포함) |
 | `GET` | `/api/v1/guilds/{guild_id}/members/summary` | Bearer | 기간별 전체 멤버 요약 |
 | `GET` | `/api/v1/guilds/{guild_id}/members/{user_id}` | Bearer | 특정 멤버 기간 상세 |
+| `GET` | `/api/v1/site-accounts?limit=100&cursor=` | Bearer (`SITE_ACCOUNT_SYNC_KEY`) | 사이트 계정 발급 목록. `next_cursor`가 `null`일 때까지 반복 |
 
 Query: `from`, `to` (`YYYY-MM-DD`, KST), optional `min_voice_seconds` (해당 초 이상이면 `qualified`).
 
