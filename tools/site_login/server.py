@@ -129,7 +129,7 @@ def login(body: LoginRequest, response: Response) -> dict:
     else:
         try:
             hasher.verify(account["password_hash"], body.password.strip())
-            reason = "" if account["eligible"] else "PW는 맞지만 역할이 회수된 계정입니다 (eligible=false)."
+            reason = "" if account["eligible"] else "PW는 맞지만 역할이 하나도 없는 계정입니다 (eligible=false)."
         except (VerificationError, InvalidHashError):
             reason = "PW가 다릅니다. 재발급했다면 가장 최근 PW를 입력해 주세요."
     if reason:
@@ -152,7 +152,7 @@ def me(site_login_test: Optional[str] = Cookie(None)) -> dict:
     if account is None or account["account_key"] != account_key:
         reason = "계정을 찾을 수 없어 로그아웃됐습니다."
     elif not account["eligible"]:
-        reason = "역할이 회수되어 로그아웃됐습니다."
+        reason = "역할이 모두 회수되어 로그아웃됐습니다."
     elif account["password_updated_at"] != version:
         reason = "PW가 재발급되어 로그아웃됐습니다. 새 PW로 다시 로그인해 주세요."
     else:

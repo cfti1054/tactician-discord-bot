@@ -19,7 +19,7 @@ from site_accounts.store import DB_ERRORS, MemberSnapshot, SiteAccount, SiteAcco
 
 CONFIRM_TIMEOUT = 120.0
 RESYNC_MINUTES = 10
-MSG_NO_ROLE = "사이트회원 역할이 필요해요. 서버 관리자에게 확인해 주세요."
+MSG_NO_ROLE = "서버 역할이 하나 이상 있어야 계정이 발급돼요. 서버 관리자에게 확인해 주세요."
 MSG_ERROR = "지금 계정 정보를 확인할 수 없어요. 잠시 후 다시 시도해 주세요."
 MSG_PASSWORD_CHANGED = (
     "다른 요청에서 PW가 먼저 바뀌어 이 요청은 취소했어요. 가장 최근에 표시된 PW를 사용하고, "
@@ -29,7 +29,8 @@ MSG_OLD_PANEL = "예전 안내 메시지예요. 채널에 고정된 최신 안�
 NO_MENTIONS = discord.AllowedMentions.none()
 
 
-def snapshot(member: discord.Member, role_id: int) -> MemberSnapshot:
+def snapshot(member: discord.Member) -> MemberSnapshot:
+    """역할이 하나라도 있으면(@everyone 제외) 발급 대상이다."""
     role_ids = tuple(sorted(str(role.id) for role in member.roles if not role.is_default()))
     return MemberSnapshot(
         discord_id=member.id,
@@ -37,14 +38,14 @@ def snapshot(member: discord.Member, role_id: int) -> MemberSnapshot:
         display_name=member.display_name,
         avatar_url=str(member.display_avatar.url),
         role_ids=role_ids,
-        eligible=str(role_id) in role_ids,
+        eligible=bool(role_ids),
     )
 
 
 def panel_embed() -> discord.Embed:
     embed = discord.Embed(
         title="먼종별 계정 안내",
-        description="사이트회원 역할을 받은 뒤 아래 버튼에서 내 계정을 확인하세요.",
+        description="서버 역할을 하나 이상 받은 뒤 아래 버튼에서 내 계정을 확인하세요.",
         color=discord.Color.dark_teal(),
     )
     embed.set_footer(text="응답은 버튼을 누른 사람에게만 표시됩니다.")
@@ -165,15 +166,11 @@ class SiteAccounts(commands.Cog):
         if guild is None:
             print(f"사이트 계정 : 서버를 찾지 못했습니다 (guild_id={self.config.guild_id})")
             return
-        if guild.get_role(self.config.role_id) is None:
-            # 잘못 적은 역할 ID 때문에 모든 계정이 막히지 않게 멈춘다
-            print(f"사이트 계정 : 지정 역할이 서버에 없어 동기화를 건너뜁니다 (role_id={self.config.role_id})")
-            return
         try:
             if not guild.chunked:
                 await guild.chunk()
             async with self._sync_lock:
-                members = [snapshot(m, self.config.role_id) for m in guild.members if not m.bot]
+                members = [snapshot(m) for m in guild.members if not m.bot]
                 issued, revoked = await self.store.sync_all(guild.id, members)
         except Exception as exc:
             print(f"사이트 계정 동기화 실패 : {type(exc).__name__}")
@@ -205,9 +202,7 @@ class SiteAccounts(commands.Cog):
             if member is None:
                 await self.store.revoke(self.config.guild_id, [user_id])
                 return None
-            account, created = await self.store.sync_member(
-                self.config.guild_id, snapshot(member, self.config.role_id)
-            )
+            account, created = await self.store.sync_member(self.config.guild_id, snapshot(member))
         if created and account is not None:
             print(f"사이트 계정 발급완료 : {account.account_key}")
         return account if account is not None and account.eligible else None
@@ -264,7 +259,7 @@ class SiteAccounts(commands.Cog):
         member = await self._current_member(user_id)
         if account is None or not account.eligible:
             return None
-        if member is None or member.get_role(self.config.role_id) is None:
+        if member is None or not snapshot(member).eligible:
             return None
         return account
 

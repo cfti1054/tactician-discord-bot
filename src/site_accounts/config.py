@@ -11,7 +11,6 @@ from urllib.parse import urlsplit
 @dataclass(frozen=True)
 class SiteAccountConfig:
     guild_id: int
-    role_id: int
     site_url: str
     db_dsn: str = field(repr=False)  # DB 비밀번호가 들어 있어 출력하지 않는다
 
@@ -22,13 +21,9 @@ def _env(name: str) -> str:
 
 def load_config(default_guild_id: Optional[str] = None) -> Tuple[Optional[SiteAccountConfig], str]:
     """(설정, "") 또는 (None, 켜지 않은 이유)."""
-    ids = {
-        "SITE_ACCOUNT_GUILD_ID": _env("SITE_ACCOUNT_GUILD_ID") or (default_guild_id or "").strip(),
-        "SITE_ACCOUNT_ROLE_ID": _env("SITE_ACCOUNT_ROLE_ID"),
-    }
-    invalid = [name for name, value in ids.items() if not (value.isascii() and value.isdigit())]
-    if invalid:
-        return None, f"{', '.join(invalid)} 값이 없거나 숫자가 아닙니다."
+    guild_id = _env("SITE_ACCOUNT_GUILD_ID") or (default_guild_id or "").strip()
+    if not (guild_id.isascii() and guild_id.isdigit()):
+        return None, "SITE_ACCOUNT_GUILD_ID 값이 없거나 숫자가 아닙니다."
 
     site_url = _env("SITE_ACCOUNT_SITE_ORIGIN")
     parts = urlsplit(site_url)
@@ -41,8 +36,7 @@ def load_config(default_guild_id: Optional[str] = None) -> Tuple[Optional[SiteAc
 
     return (
         SiteAccountConfig(
-            guild_id=int(ids["SITE_ACCOUNT_GUILD_ID"]),
-            role_id=int(ids["SITE_ACCOUNT_ROLE_ID"]),
+            guild_id=int(guild_id),
             site_url=site_url,
             db_dsn=db_dsn,
         ),

@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS site_account_panels (
 
 @dataclass(frozen=True)
 class MemberSnapshot:
-    """저장에 필요한 멤버 정보. eligible은 지정 역할을 지금 갖고 있는지."""
+    """저장에 필요한 멤버 정보. eligible은 역할이 지금 하나라도 있는지."""
 
     discord_id: int
     username: str
