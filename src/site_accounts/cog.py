@@ -23,7 +23,7 @@ MSG_NO_ROLE = "서버 역할이 하나 이상 있어야 계정이 발급돼요. 
 MSG_ERROR = "지금 계정 정보를 확인할 수 없어요. 잠시 후 다시 시도해 주세요."
 MSG_PASSWORD_CHANGED = (
     "다른 요청에서 PW가 먼저 바뀌어 이 요청은 취소했어요. 가장 최근에 표시된 PW를 사용하고, "
-    "모르겠다면 [내 계정 확인]에서 다시 재발급해 주세요."
+    "모르겠다면 아래 버튼으로 다시 재발급해 주세요."
 )
 MSG_OLD_PANEL = "예전 안내 메시지예요. 채널에 고정된 최신 안내의 버튼을 눌러 주세요."
 NO_MENTIONS = discord.AllowedMentions.none()
@@ -105,12 +105,25 @@ class AccountView(discord.ui.View):
 
 
 class ReissueConfirmView(discord.ui.View):
-    """version은 확인 창을 열 때의 PW 버전. 그사이 PW가 바뀌었으면 재발급하지 않는다."""
+    """본인 안내의 버튼 자리에 잠시 표시하는 확인 단계.
 
-    def __init__(self, cog: "SiteAccounts", version: Optional[datetime]) -> None:
+    version은 확인 단계를 열 때의 PW 버전. 그사이 PW가 바뀌었으면 재발급하지 않는다.
+    """
+
+    def __init__(
+        self, cog: "SiteAccounts", version: Optional[datetime], opened_by: discord.Interaction
+    ) -> None:
         super().__init__(timeout=CONFIRM_TIMEOUT)
         self.cog = cog
         self.version = version
+        self.opened_by = opened_by
+
+    async def on_timeout(self) -> None:
+        # 눌러도 반응 없는 버튼이 남지 않게 원래 안내로 되돌린다
+        try:
+            await self.opened_by.edit_original_response(content=None, view=AccountView(self.cog))
+        except discord.HTTPException:
+            pass
 
     @discord.ui.button(label="재발급", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -123,7 +136,7 @@ class ReissueConfirmView(discord.ui.View):
     @discord.ui.button(label="취소", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         self.stop()
-        await interaction.response.edit_message(content="재발급을 취소했어요.", view=None)
+        await interaction.response.edit_message(content=None, view=AccountView(self.cog))
 
 
 class SiteAccounts(commands.Cog):
@@ -270,6 +283,7 @@ class SiteAccounts(commands.Cog):
         embed: Optional[discord.Embed] = None,
         view: Optional[discord.ui.View] = None,
     ) -> None:
+        """본인 안내를 고친다. embed에 MISSING을 주면 표시 중인 ID/PW를 그대로 둔다."""
         await interaction.edit_original_response(
             content=content, embed=embed, view=view, allowed_mentions=NO_MENTIONS
         )
@@ -304,19 +318,20 @@ class SiteAccounts(commands.Cog):
         await self._reply(interaction, content, embed, view)
 
     async def ask_reissue(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        view = None
+        await interaction.response.defer()  # 새 메시지 없이 버튼이 달린 안내를 고친다
+        embed = discord.utils.MISSING
+        view: Optional[discord.ui.View] = None
         try:
             account = await self._recheck(interaction.user.id) if self._from_guild(interaction) else None
             if account is None:
-                content = MSG_NO_ROLE
+                content, embed = MSG_NO_ROLE, None
             else:
                 content = "재발급하면 기존 PW는 더 이상 쓸 수 없어요. 재발급할까요?"
-                view = ReissueConfirmView(self, account.password_updated_at)
+                view = ReissueConfirmView(self, account.password_updated_at, interaction)
         except Exception as exc:
             print(f"사이트 계정 재발급 확인 실패 : {type(exc).__name__}")
-            content, view = MSG_ERROR, None
-        await self._reply(interaction, content, view=view)
+            content, view = MSG_ERROR, AccountView(self)
+        await self._reply(interaction, content, embed, view)
 
     async def reissue(self, interaction: discord.Interaction, version: Optional[datetime]) -> None:
         await interaction.response.edit_message(content="새 PW를 만들고 있어요…", view=None)
@@ -333,6 +348,8 @@ class SiteAccounts(commands.Cog):
                 content: Optional[str] = MSG_NO_ROLE
             elif saved is None or saved != account.password_updated_at:
                 content = MSG_PASSWORD_CHANGED
+                embed = account_embed(account, self.config.site_url)
+                view = AccountView(self)
             else:
                 content = None
                 embed = account_embed(account, self.config.site_url, password, reissued=True)
@@ -340,7 +357,8 @@ class SiteAccounts(commands.Cog):
                 print(f"사이트 계정 PW 재발급 : {account.account_key}")
         except Exception as exc:
             print(f"사이트 계정 PW 재발급 실패 : {type(exc).__name__}")
-            content, embed, view = MSG_ERROR, None, None
+            # 저장된 뒤에 난 오류일 수 있어, 이미 바뀌었을지 모르는 PW는 지우고 다시 시도할 버튼만 남긴다
+            content, embed, view = MSG_ERROR, None, AccountView(self)
         await self._reply(interaction, content, embed, view)
 
     # ------------------------------------------------------------------ 안내 패널
