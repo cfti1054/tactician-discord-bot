@@ -6,7 +6,7 @@ from discord.ext import commands
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
 
-from api.routes import attendance, garden as garden_routes
+from api.routes import attendance, garden as garden_routes, site_accounts
 from api.schemas import HealthResponse
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -21,6 +21,7 @@ def create_app(bot: commands.Bot) -> FastAPI:
     app.state.bot = bot
     app.include_router(attendance.router, prefix="/api/v1")
     app.include_router(garden_routes.router, prefix="/api/v1")
+    app.include_router(site_accounts.router, prefix="/api/v1")
 
     @app.get("/health", response_model=HealthResponse, tags=["health"])
     async def health() -> HealthResponse:

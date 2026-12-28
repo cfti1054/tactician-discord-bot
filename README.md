@@ -28,6 +28,7 @@ TFT·Steam 알림 상태 파일(`tft_digest.json`, `steam_digest.json`)은 봇�
 - `PORT` — REST API port (default `8000`; Railway injects this automatically)
 - `GARDEN_SECRET` — optional (나무 정원 개인 링크 서명 키. 없으면 `API_KEY`를 씀. 바꾸면 이전 링크는 모두 무효)
 - `GARDEN_URL` — `/정원`을 쓰려면 필요 (별도 정원 서비스의 공개 주소, 예: `https://garden-xxx.up.railway.app/`)
+- `SITE_ACCOUNT_*` — optional (사이트 계정 발급, [아래](#사이트-계정-발급-먼종별) 참고)
 - `CONFIG_FILE` — optional (공지·멤버목록·명령 역할 설정 JSON 경로)
 - `ACTIVITY_FILE`, `TFT_DIGEST_FILE`, `STEAM_DIGEST_FILE`, `SCRIM_FILE` — optional (데이터 파일 경로, `SCRIM_FILE`은 내전 티어·포인트·경기 기록)
 
@@ -78,6 +79,7 @@ Volume 연결 후 **한 번 재배포**하고, TFT·Steam 알림 채널은 Disco
 | `/활동통계` | 서버 전체 활동 CSV | 서버 관리 |
 | `/활동현황채널 [채널]` | 오늘 활동 현황판 자동 갱신 채널 지정, 비우면 끔 | 서버 관리 |
 | `/명령설정` | 슬래시 명령별 사용 가능 역할 지정 | 서버 관리 |
+| `/계정발급채널 채널` | 사이트 계정 확인 채널 등록 | 서버 관리 |
 
 ### 활동 현황판
 
@@ -192,6 +194,53 @@ Steam 스토어([특가 목록](https://store.steampowered.com/search/?specials=
 
 처음 채널을 설정하면 현재 할인 목록을 보여 주고, 이후에는 **새로 감지된 할인**만 알립니다. 겨울·여름·설 등 **대형 시즌 세일**이 시작되면 별도 공지를 한 번 올리고, 세일 기간 중에는 개별 할인 알림을 잠시 쉽니다. 확인 주기는 기본 60분(`STEAM_POLL_MINUTES`)입니다.
 
+## 사이트 계정 발급 (먼종별)
+
+지정한 역할을 가진 멤버에게 봇이 사이트 로그인용 ID·PW를 발급합니다. 사이트는 발급 목록을 **읽기만** 하고 봇에 아무 정보도 보내지 않습니다. 설계: `docs/site-account-channel-design.html`
+
+- 역할을 받으면 바로 **발급완료**. 이미 역할이 있는 멤버는 봇이 시작할 때 한꺼번에 발급합니다.
+- 멤버가 안내 채널의 **[내 계정 확인]**을 처음 누르면 ID와 PW가 본인에게만 보입니다. PW는 이때 한 번만 표시되고, DB에는 Argon2id 해시만 남습니다. 잊으면 **[비밀번호 재발급]**을 누릅니다.
+- 역할을 잃거나 서버를 나가면 계정은 남고 `eligible`만 `false`가 됩니다. 봇이 놓친 변경은 10분마다 다시 맞춥니다.
+- 지정한 역할 자체가 서버에 없으면(삭제·잘못된 ID) 전체 동기화를 멈추고 로그만 남깁니다.
+
+| 명령 | 설명 | 권한 |
+|------|------|------|
+| `/계정발급채널 채널` | 멤버가 계정을 확인할 채널을 등록하고 안내 메시지를 올려 고정. 같은 채널이면 메시지를 갱신하고, 다른 채널이면 옮김 | 서버 관리 |
+
+### Railway 설정
+
+1. 봇과 같은 프로젝트에서 **Create(+ New) → Database → PostgreSQL**을 추가합니다. 테이블은 봇이 처음 연결할 때 만듭니다.
+2. **봇 서비스** → Variables에 아래를 넣고 배포합니다. `Postgres`는 DB 서비스 이름과 같아야 합니다.
+
+```env
+SITE_ACCOUNT_DB_DSN=${{Postgres.DATABASE_URL}}
+SITE_ACCOUNT_ROLE_ID=<사이트회원 역할 ID>
+SITE_ACCOUNT_SITE_ORIGIN=https://meonjongbyeol.vercel.app/
+SITE_ACCOUNT_SYNC_KEY=<무작위 키>
+```
+
+3. `GUILD_ID`가 없으면 `SITE_ACCOUNT_GUILD_ID`도 넣습니다. 키는 `python -c "import secrets; print(secrets.token_urlsafe(32))"`로 만듭니다.
+4. 배포 로그에 `사이트 계정 모듈 로드 완료`와 `사이트 계정 동기화 완료`가 나오면 Discord에서 `/계정발급채널 #채널`을 실행합니다. `사이트 계정 모듈 꺼짐`이 나오면 뒤에 적힌 변수를 확인합니다.
+5. 사이트 제작자에게 봇의 공개 주소(`https://<봇 도메인>`)와 `SITE_ACCOUNT_SYNC_KEY`를 안전하게 전달합니다. DB 주소는 전달하지 않습니다.
+
+PC에서 실행할 때는 내부 주소로 접속할 수 없으므로 Postgres 서비스의 `DATABASE_PUBLIC_URL`이나 별도 로컬 DB를 씁니다. 운영 DB에 로컬 봇을 연결하면 실제 계정이 바뀌므로 주의하세요.
+
+### 로그인 테스트 페이지
+
+배포한 봇이 발급한 ID·PW로 직접 로그인해 보고, 사이트에 API로 전달되는 내용을 확인하는 페이지입니다. 배포된 봇의 조회 API만 읽고, 화면은 실행한 PC에서만 열립니다. 시도 횟수 제한 같은 보호가 없으므로 실제 사이트에 그대로 쓰지 않습니다.
+
+1. PC의 `.env`에 아래 두 값을 넣습니다. 키는 Railway 봇 서비스에 넣은 값과 같아야 합니다.
+
+```env
+SITE_ACCOUNT_BOT_API_ORIGIN=https://<봇 도메인>
+SITE_ACCOUNT_SYNC_KEY=<Railway에 넣은 키>
+```
+
+2. `pip install -r requirements.txt`를 한 번 실행합니다.
+3. `python tools/site_login/server.py`를 실행하고 `http://127.0.0.1:8090`을 엽니다.
+
+`SITE_ACCOUNT_BOT_API_ORIGIN`을 비우면 같은 PC에서 실행 중인 봇에 연결합니다.
+
 ## 사용법 페이지
 
 봇과 함께 뜨는 웹 서버가 명령어 사용법 페이지를 보여 줍니다. 인증 없이 누구나 열 수 있습니다.
@@ -246,6 +295,7 @@ Base URL 예: `http://localhost:8000` 또는 Railway Public URL.
 | `GET` | `/api/v1/guilds/{guild_id}/attendance-report` | Bearer | 기간별 전체 멤버 출결 (일별 포함) |
 | `GET` | `/api/v1/guilds/{guild_id}/members/summary` | Bearer | 기간별 전체 멤버 요약 |
 | `GET` | `/api/v1/guilds/{guild_id}/members/{user_id}` | Bearer | 특정 멤버 기간 상세 |
+| `GET` | `/api/v1/site-accounts?limit=100&cursor=` | Bearer (`SITE_ACCOUNT_SYNC_KEY`) | 사이트 계정 발급 목록. `next_cursor`가 `null`일 때까지 반복 |
 
 Query: `from`, `to` (`YYYY-MM-DD`, KST), optional `min_voice_seconds` (해당 초 이상이면 `qualified`).
 

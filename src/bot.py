@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from activity_tracker import setup_activity_tracker
 from command_toggles import setup_command_toggles
+from site_accounts import setup_site_accounts
 from steam import setup_steam_deals
 from team import setup_team_formation
 from tft import setup_tft_digest
@@ -223,6 +224,7 @@ async def setup_hook():
     await setup_tft_digest(bot, guild_id=GUILD_ID)
     await setup_steam_deals(bot, guild_id=GUILD_ID)
     await setup_team_formation(bot, guild_id=GUILD_ID)
+    await setup_site_accounts(bot, guild_id=GUILD_ID)
 
 
 bot.setup_hook = setup_hook

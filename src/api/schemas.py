@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import List, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -77,6 +79,27 @@ class MemberSummaryReport(BaseModel):
     timezone: str = "Asia/Seoul"
     members: List[MemberPeriodSummary]
     generated_at: str
+
+
+class SiteAccountItem(BaseModel):
+    account_key: UUID
+    guild_id: str
+    discord_id: str
+    login_id: str = Field(description="유저가 사이트에 입력하는 로그인 ID")
+    status: str = Field(description="항상 issued (발급완료)")
+    eligible: bool = Field(description="지금 지정 역할이 있으면 true. false면 로그인을 막아야 함")
+    password_hash: Optional[str] = Field(None, description="Argon2id 해시. 유저가 아직 PW를 받지 않았으면 null")
+    password_updated_at: Optional[datetime] = Field(None, description="바뀌면 이전 세션을 종료해야 함")
+    username: str
+    display_name: str
+    avatar_url: Optional[str] = None
+    role_ids: List[str]
+    issued_at: datetime
+
+
+class SiteAccountPage(BaseModel):
+    items: List[SiteAccountItem]
+    next_cursor: Optional[UUID] = None
 
 
 class HealthResponse(BaseModel):
