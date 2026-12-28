@@ -20,7 +20,8 @@ def create_app(bot: commands.Bot) -> FastAPI:
     )
     app.state.bot = bot
     app.include_router(attendance.router, prefix="/api/v1")
-    app.include_router(garden_routes.router, prefix="/api/v1")
+    # 정원 페이지만 쓰는 API라 /docs에는 보이지 않게 한다
+    app.include_router(garden_routes.router, prefix="/api/v1", include_in_schema=False)
     app.include_router(site_accounts.router, prefix="/api/v1")
 
     @app.get("/health", response_model=HealthResponse, tags=["health"])
