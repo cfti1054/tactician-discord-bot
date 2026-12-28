@@ -26,8 +26,9 @@ TFT·Steam 알림 상태 파일(`tft_digest.json`, `steam_digest.json`)은 봇�
 - `GUILD_ID` — optional (faster slash-command sync; also limits REST API access to that server)
 - `API_KEY` — required for REST API (`Authorization: Bearer <API_KEY>`)
 - `PORT` — REST API port (default `8000`; Railway injects this automatically)
-- `GARDEN_SECRET` — optional (나무 정원 개인 링크 서명 키. 없으면 `API_KEY`를 씀. 바꾸면 이전 링크는 모두 무효)
-- `GARDEN_URL` — `/정원`을 쓰려면 필요 (별도 정원 서비스의 공개 주소, 예: `https://garden-xxx.up.railway.app/`)
+- `ISLAND_URL` — `/아일랜드` 버튼에 사용할 웹 서비스 공개 주소
+- `ISLAND_SECRET` — 개인 링크 전용 서명 키. 비워 두면 봇의 `API_KEY` 사용
+- `DISCORD_CLIENT_SECRET` — 봇 앱의 OAuth2 Client Secret. 디스코드 활동을 활성화한 뒤 봇 서비스에만 설정
 - `SITE_ACCOUNT_*` — optional (사이트 계정 발급, [아래](#사이트-계정-발급-먼종별) 참고)
 - `CONFIG_FILE` — optional (공지·멤버목록·명령 역할 설정 JSON 경로)
 - `ACTIVITY_FILE`, `TFT_DIGEST_FILE`, `STEAM_DIGEST_FILE`, `SCRIM_FILE` — optional (데이터 파일 경로, `SCRIM_FILE`은 내전 티어·포인트·경기 기록)
@@ -78,16 +79,19 @@ Volume 연결 후 **한 번 재배포**하고, TFT·Steam 알림 채널은 Disco
 | `/출석조회` | 멤버 출석·활동 요약 | 서버 관리 |
 | `/활동통계` | 서버 전체 활동 CSV | 서버 관리 |
 | `/활동현황채널 [채널]` | 오늘 활동 현황판 자동 갱신 채널 지정, 비우면 끔 | 서버 관리 |
+| `/아일랜드` | 먼종별 아일랜드의 음성 채널 섬과 내 선박을 볼 수 있는 개인 링크 발급 | 누구나 |
 | `/명령설정` | 슬래시 명령별 사용 가능 역할 지정 | 서버 관리 |
 | `/계정발급채널 채널` | 사이트 계정 확인 채널 등록 | 서버 관리 |
 
 ### 활동 현황판
 
-`/활동현황채널 #활동-현황`을 실행하면 봇이 메시지 하나를 올려 고정합니다. 메시지는 세 칸으로 나뉩니다.
+`/활동현황채널 #활동-현황`을 실행하면 봇이 메시지 하나를 올려 고정합니다. 메시지는 네 칸으로 나뉩니다.
 
 - **📊 오늘의 활동 (KST)**: 지금 음성 채널에 있는 멤버(채널·🔇 마이크 끔·🔈 서버 음소거·입장 시각, 15명까지)와 오늘 합계
 - **🏆 오늘 활동 순위**: 오늘 음성 시간 → 채팅 수 순, 10명씩 ◀ ▶
 - **📈 전체 통계 순위 (N월)**: **지금 서버에 있는 멤버만**, **이번 달 1일~말일(KST)** 음성 입장 횟수·음성 시간·음성채팅·일반 메시지·음소거 시간(본인 마이크 끔). 음성 시간 순, 10명씩 ◀ ▶. 매월 1일 0시가 되면 새 달 집계로 바뀝니다(지난달 기록은 `activity.json`에 그대로 남음). 달을 넘겨 음성에 머문 시간은 1일 0시 이후분만 새 달에 들어갑니다. **📅 월 선택 드롭다운**에서 기록이 있는 달(최신순 최대 25개)을 고르면 그 달 1일~말일 통계로 바뀝니다
+
+- **🏝️ 먼종별 아일랜드** — **아일랜드 입장하기**를 누르면 디스코드 활동을 실행합니다. 활동 설정 전에는 누른 사람에게만 24시간짜리 웹 링크를 보냅니다. `/명령설정`에서 지정한 `아일랜드` 역할 제한도 적용됩니다.
 
 두 순위 모두 아직 음성에 있는 멤버의 진행 중인 시간까지 포함합니다. 메시지 한 개의 글자 수 제한(4,000자) 때문에 순위는 10명씩 보여 줍니다.
 
@@ -253,35 +257,42 @@ SITE_ACCOUNT_SYNC_KEY=<Railway에 넣은 키>
 - Railway: 서비스 Settings → Networking → **Generate Domain**으로 공개 주소를 만들어야 외부에서 열립니다.
 - 봇 프로필에 링크 걸기: Developer Portal → General Information → **Description**에 `https://<도메인>/guide`를 적으면, 디스코드에서 봇을 클릭했을 때 소개 글의 링크로 보입니다.
 
-### 나무 정원 (`/정원`)
+### 먼종별 아일랜드 (`/아일랜드`)
 
-정원 페이지는 봇과 **따로 띄우는 서비스**(`garden/` 폴더)입니다. 정원 서버는 페이지·나무 모델을 내주고, `/api/v1/garden/*` 요청은 Railway 내부망으로 봇에 넘깁니다. 활동 기록은 봇에만 있어서 정원 서버는 데이터를 갖지 않습니다.
+서버가 본섬이고, 멤버에게 보이는 음성 채널마다 작은 섬이 생깁니다. 접속자는 배로 표시됩니다.
+지도에서 섬이나 배를 누르면 항구를 확대할 수 있습니다. **내 배 찾기**로 본인의 선박 등급과 다음 단계까지 남은 시간을 확인하세요.
 
+- 누적 음성 시간이 0, 5, 15, 30, 60, 100, 200, 350, 500, 1,000시간에 도달하면 선박이 성장합니다. 일일 상한은 없습니다.
+- 기존 음성 활동은 본섬과 개인 선박 성장에 반영합니다. 채널별 시간은 집계하지 않습니다.
+- [선박 도감](island/static/ships.html)에서 10단계 선박을 비교하고 원하는 배를 눌러 3D로 돌려볼 수 있습니다. 도감은 활동 기록을 변경하지 않습니다.
+- 개인 링크는 24시간 유효하며 다른 사람에게 공유하면 그 사람도 같은 지도를 볼 수 있습니다. 키를 변경하면 기존 링크가 모두 만료됩니다.
+- 웹 서비스는 지도 조회(`GET /api/v1/island/world`, `X-Island-Token` 헤더)와 활동 인증(`POST /api/v1/island/activity`)을 봇으로 전달합니다. 봇이 멤버 자격과 채널 열람 권한을 확인합니다. 페이지를 보는 동안 5초 간격으로 갱신하며 봇 계정은 표시하지 않습니다.
+- 개인 링크 없이 열면 체험판으로 실행됩니다. 체험판에서 채널 생성·삭제, 입장·이동·퇴장, 방송·음소거, 시간 추가를 시험할 수 있습니다. 이 변경은 해당 브라우저에만 저장됩니다.
+
+#### Railway 설정
+
+1. 봇과 같은 프로젝트의 별도 웹 서비스에서 저장소의 **Root Directory**를 `island`로 지정합니다. 시작 명령은 `python server.py`, 상태 확인 경로는 `/health`입니다.
+2. 웹 서비스에 `BOT_API_URL=http://${{<봇 서비스 이름>.RAILWAY_PRIVATE_DOMAIN}}:${{<봇 서비스 이름>.PORT}}`를 설정합니다. 봇 서비스의 포트와 일치해야 합니다.
+3. 웹 서비스의 공개 도메인을 발급하고 **봇 서비스**에 `ISLAND_URL=https://<공개 도메인>/`과 `ISLAND_SECRET`을 설정합니다. 웹 서비스에는 서명 키가 필요하지 않습니다.
+4. Watch Paths를 사용한다면 웹 서비스에 `/island/**`를 포함합니다. 두 서비스를 배포한 뒤 디스코드에서 `/아일랜드`를 실행합니다.
+
+#### 현황판에서 디스코드 활동으로 열기
+
+1. 웹 서비스는 `island/Dockerfile`로 빌드합니다. 빌드 시 Discord Embedded App SDK를 묶어 정적 파일로 제공합니다. 직접 실행하는 환경에서는 `island` 폴더에서 `npm ci`와 `npm run build`를 먼저 실행합니다. 웹 링크와 체험판만 쓰는 경우에는 이 단계가 필요 없습니다.
+2. [Discord Developer Portal](https://discord.com/developers/applications)에서 **기존 봇과 같은 앱**을 선택합니다. OAuth2의 Redirects가 비었다면 `https://127.0.0.1`을 등록합니다. Activities의 URL Mappings에서 루트 경로 `/`를 아일랜드 웹 서비스의 공개 HTTPS 도메인에 연결하고 Activities를 활성화합니다. [Discord 공식 설정 안내](https://docs.discord.com/developers/activities/building-an-activity)
+3. **봇 서비스**의 `DISCORD_CLIENT_SECRET`에 해당 앱의 OAuth2 Client Secret을 설정하고 봇을 재시작합니다. 봇 토큰과는 별도 값입니다. 기존 현황판은 준비 완료 후 자동으로 갱신됩니다.
+4. 현황판의 **🏝️ 아일랜드 입장하기** 버튼을 누릅니다. 처음에는 계정 확인을 위한 `identify` 권한이 필요합니다. 활동 실행 요청이 거절되면 개인 웹 링크를 사용할 수 있습니다. 활동이 열린 뒤 인증에 실패하면 `/아일랜드`로 웹 링크를 받을 수 있습니다.
+
+#### 로컬 실행
+
+체험판은 [index.html](island/static/index.html)을 직접 열어 볼 수 있습니다. 봇과 연결할 때는 봇의 `ISLAND_URL`을 `http://127.0.0.1:8080/`로 설정하고 별도 터미널에서 실행합니다.
+
+```powershell
+python -m pip install -r island/requirements.txt
+$env:BOT_API_URL = "http://127.0.0.1:8000"
+$env:PORT = "8080"
+python island/server.py
 ```
-브라우저 ──▶ 정원 서비스 (공개 도메인)
-              ├ /                  페이지·GLB 모델·Draco 디코더 (garden/static)
-              └ /api/v1/garden/*  ──내부망──▶ 봇 서비스 (activity.json, 음성 시간)
-```
-
-Railway에 정원 서비스 추가:
-
-1. 같은 프로젝트에서 **New → GitHub Repo**로 이 저장소를 한 번 더 연결하고, Settings → **Root Directory**를 `garden`으로 지정합니다 (`garden/railway.json`이 `python server.py`로 시작하고 `/health`로 상태를 확인).
-2. 정원 서비스 Variables: `BOT_API_URL=http://${{<봇 서비스 이름>.RAILWAY_PRIVATE_DOMAIN}}:${{<봇 서비스 이름>.PORT}}`
-   (봇 서비스에 `PORT` 변수가 없으면 `8000`처럼 숫자로 적고, 봇 서비스 Variables에도 같은 `PORT`를 넣습니다.)
-3. 정원 서비스 Settings → Networking → **Generate Domain**으로 공개 주소를 만듭니다.
-4. 봇 서비스 Variables: `GARDEN_URL=https://<정원 서비스 도메인>/`, 필요하면 `GARDEN_SECRET`.
-5. 봇 서비스 Settings → **Watch Paths**에 `/src/**`, `/requirements.txt`, `/Procfile`를 넣으면 정원 파일만 바뀔 때 봇이 다시 배포되지 않습니다 (정원 서비스는 `/garden/**`).
-
-두 서버 모두 IPv4·IPv6를 함께 받도록 열어 내부망(IPv6)과 외부 접속을 모두 받습니다. 로컬에서는 봇을 띄운 뒤 `cd garden && BOT_API_URL=http://127.0.0.1:8000 PORT=8080 python server.py`로 열고 `http://127.0.0.1:8080/`에 접속합니다.
-
-- 멤버가 `/정원`을 입력하면 본인 전용 링크(`<GARDEN_URL>#me=<키>`)를 버튼으로 받습니다. 키는 서버·멤버 ID에 HMAC 서명을 붙인 값이라, 그 멤버 한 명의 기록만 볼 수 있습니다.
-- 페이지는 `GET /api/v1/garden/me`(헤더 `X-Garden-Token`)로 날짜별 기록을 받고, 지금 음성 채널에 있는 시간도 오늘 칸에 더합니다. 1분마다 다시 받아 경험치를 갱신하고, 오늘 경험치는 바로 나무에 쌓입니다.
-- 수확 후 고른 씨앗은 `PUT /api/v1/garden/me/state`로 `activity.json`의 `_garden`에 저장합니다 (기기를 바꿔도 이어짐).
-- **마법 나무 화면**: 하늘에 뜬 섬 위 타일 모자이크 땅에 나무(기본 크기의 2.5배)가 자랍니다. 봄·여름·가을·겨울 버튼으로 잎 색·타일 색·떨어지는 꽃잎·잎·낙엽이 바뀌고 겨울엔 눈이 내립니다(처음엔 오늘 날짜의 계절, 고른 계절은 브라우저 `localStorage`의 `garden.season`). 나무를 누르면 나무가 출렁이고 타일이 바깥으로 물결칩니다.
-- 오른쪽 패널은 오늘·명예의 전당 탭만 있습니다 (정원 꾸미기·이슬 모으기·성장 규칙·데모 탭은 없앰).
-- 경험치: 음성 1분 = 1 XP(마이크 끈 시간 0.3배, 하루 240), 채팅 1개 = 2 XP(하루 60개), 출석 30 XP, 연속 출석 하루 +5(최대 +50). 열매나무에서 10,000 XP면 수확해 트로피.
-- 링크 없이 열면 예시 데이터로 보여 줍니다. 예전 `/garden/` 주소는 정원 서비스의 `/`로 넘어갑니다.
-- 나무 모델은 `tools/garden/build_trees.py`(Blender)로 만들어 `garden/static/models/`에 둡니다.
 
 ## REST API
 

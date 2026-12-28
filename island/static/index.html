@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>먼종별 아일랜드</title>
+  <link rel="stylesheet" href="island.css">
+  <script defer src="models.js"></script>
+  <script defer src="island.js"></script>
+</head>
+<body>
+<main>
+<p id="mi-status" role="status">먼종별 아일랜드에 입항 중…</p>
+<section id="mjb-islands" aria-label="먼종별 아일랜드 지도" hidden>
+  <header class="mi-line">
+    <div class="mi-name"><h1>먼종별 아일랜드</h1><span id="mi-mode">체험판</span><span class="text-small" id="mi-population"></span></div>
+    <div class="viz-controls">
+      <a href="ships.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-decoration:none">선박 도감 ↗</a>
+      <button type="button" class="btn" id="mi-open" aria-expanded="false" aria-controls="mi-create">+ 채널 만들기</button>
+    </div>
+  </header>
+  <form id="mi-create" hidden>
+    <div class="mi-form">
+      <label class="form-label">음성 채널 이름<input class="form-control" id="mi-name" maxlength="16" required placeholder="예) 새벽 게임방" autocomplete="off"></label>
+      <label class="form-label">섬 테마<select class="form-select" id="mi-theme"></select></label>
+      <button type="submit" class="btn btn-primary">섬 만들기</button>
+    </div>
+    <p class="text-small" id="mi-error" role="alert"></p>
+  </form>
+  <div class="mi-scene">
+    <canvas id="mi-view" role="img" aria-label="먼종별 본섬과 음성 채널 섬, 접속한 멤버의 선박"></canvas>
+    <canvas id="mi-fx" aria-hidden="true"></canvas>
+  </div>
+  <div class="mi-line mi-toolbar">
+    <div class="viz-controls">
+      <button type="button" class="btn btn-ghost" id="mi-map">전체 지도</button>
+      <button type="button" class="btn btn-ghost" id="mi-me">내 배 찾기</button>
+    </div>
+    <div class="viz-controls">
+      <button type="button" class="btn btn-ghost" id="mi-day">노을 보기</button>
+      <button type="button" class="btn btn-ghost" id="mi-motion">일시정지</button>
+    </div>
+  </div>
+  <div class="mi-body">
+    <div class="mi-line">
+      <h3 id="mi-title"></h3>
+      <span id="mi-level" class="text-small tabular-nums"></span>
+    </div>
+    <div class="progress" id="mi-meter" role="progressbar" aria-label="다음 선박까지 성장률" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar"></div></div>
+    <p id="mi-news" role="status" aria-live="polite"></p>
+    <div class="mi-commands">
+      <label class="form-label">멤버<select class="form-select" id="mi-member"></select></label>
+      <label class="form-label"><span id="mi-destination">목적지</span><select class="form-select" id="mi-channel"></select></label>
+      <button class="btn btn-primary" id="mi-visit" hidden>섬 보기</button>
+      <div class="viz-controls" id="mi-move">
+        <button type="button" class="btn btn-primary" id="mi-join">이동</button>
+        <button type="button" class="btn" id="mi-leave">퇴장</button>
+      </div>
+    </div>
+    <div class="mi-line" id="mi-simulate">
+      <div class="viz-controls">
+        <button type="button" class="btn" id="mi-mute">마이크 끄기</button>
+        <button type="button" class="btn" id="mi-stream">방송 켜기</button>
+      </div>
+      <div class="viz-controls">
+        <button type="button" class="btn" data-hours="1">+1시간</button>
+        <button type="button" class="btn" data-hours="10">+10시간</button>
+        <button type="button" class="btn" data-hours="100">+100시간</button>
+      </div>
+    </div>
+    <details id="mi-details">
+      <summary class="cursor-interaction">음성 채널 현황</summary>
+      <div id="mi-list"></div>
+    </details>
+  </div>
+</section>
+<footer>섬이나 배를 눌러 자세히 보기 · 드래그로 회전 · 휠로 확대</footer>
+</main>
+</body>
+</html>

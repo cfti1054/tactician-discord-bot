@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>선박 도감 · 먼종별 아일랜드</title>
+  <link rel="stylesheet" href="island.css">
+  <link rel="stylesheet" href="ships.css">
+  <script defer src="models.js"></script>
+  <script defer src="ships.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="brand">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M11 2 3 15h8ZM13 5v10h8ZM1 17h22l-4 5H5Z"/>
+        </svg>
+        먼종별 아일랜드
+      </p>
+      <h1>선박 도감</h1>
+    </div>
+    <div id="paint" role="group" aria-label="미리보기 색상"><span>선박 색상</span></div>
+  </header>
+  <p class="hint">누적 음성 시간에 따라 배가 성장해요. 배를 선택하면 확대해서 돌려볼 수 있어요.</p>
+  <section id="fleet" aria-label="단계별 선박"></section>
+  <template id="card">
+    <button class="ship" type="button" aria-haspopup="dialog">
+      <span class="level"></span>
+      <canvas width="480" height="446" aria-hidden="true"></canvas>
+      <strong></strong>
+      <span class="hours"></span>
+    </button>
+  </template>
+</main>
+<dialog aria-labelledby="ship-title">
+  <div class="line">
+    <span id="rank" class="level"></span>
+    <button class="btn btn-ghost" id="close" aria-label="닫기">닫기 ×</button>
+  </div>
+  <canvas id="detail" width="1000" height="840" aria-label="드래그하거나 방향키로 선박 회전" tabindex="0"></canvas>
+  <div class="line">
+    <button class="btn" id="prev" aria-label="이전 선박">‹</button>
+    <div>
+      <h2 id="ship-title" aria-live="polite"></h2>
+      <p class="hours" id="requirement"></p>
+    </div>
+    <button class="btn" id="next" aria-label="다음 선박">›</button>
+  </div>
+  <p id="feature"></p>
+  <div class="line">
+    <span class="text-small">드래그 · 방향키로 회전</span>
+    <button class="btn" id="reset">시점 초기화</button>
+  </div>
+</dialog>
+</body>
+</html>

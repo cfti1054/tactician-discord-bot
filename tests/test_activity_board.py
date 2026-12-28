@@ -148,21 +148,28 @@ class TotalRowsTest(unittest.TestCase):
 
 
 class BoardViewTest(unittest.TestCase):
-    def test_three_boxes_with_arrows_and_refresh(self):
+    def test_four_boxes_with_island_entry_arrows_and_refresh(self):
         voice = [VoiceRow("홍길동", "롤 내전방", NOW - timedelta(minutes=12), True, False)]
         ranks = [RankRow("1", "홍길동", 7800, 34, 5)]
         totals = [total_row(0)]
         payload = build_board_view(NOW, voice, ranks, totals, 3).to_components()
         boxes = [c for c in payload if c["type"] == CONTAINER]
-        self.assertEqual(len(boxes), 3)
+        self.assertEqual(len(boxes), 4)
         self.assertEqual(
             [b.get("accent_color") for b in boxes],
-            [discord.Colour.green().value, discord.Colour.gold().value, discord.Colour.blurple().value],
+            [discord.Colour.green().value, discord.Colour.gold().value,
+             discord.Colour.blurple().value, discord.Colour.teal().value],
         )
         self.assertIn("📊 오늘의 활동 (12월 7일 (월), KST)", texts_in(boxes[0]))
         self.assertIn("🔇 마이크 끔", texts_in(boxes[0]))
         self.assertIn("🥇 **홍길동** — 음성 2시간 10분 · 메시지 34 · 음성채팅 5", texts_in(boxes[1]))
         self.assertIn("📈 전체 통계 순위", texts_in(boxes[2]))
+        self.assertIn("먼종별 아일랜드", texts_in(boxes[3]))
+        self.assertEqual(buttons_in(boxes[3]), [("activity:board:island", False)])
+        button = boxes[3]["components"][1]["components"][0]
+        self.assertEqual(button["label"], "아일랜드 입장하기")
+        self.assertEqual(button["emoji"]["name"], "🏝️")
+        self.assertNotIn("url", button)
         # 순위 박스마다 ◀ ▶ (1페이지뿐이면 둘 다 잠김)
         self.assertEqual(
             buttons_in(boxes[1]), [("activity:board:today:prev", True), ("activity:board:today:next", True)]
@@ -255,7 +262,7 @@ class PagingTest(unittest.TestCase):
 
     def test_arrow_states_follow_page(self):
         payload = build_board_view(NOW, [], self.ranks, self.totals, 0, pages={"today": 2, "total": 1}).to_components()
-        today_box, total_box = [c for c in payload if c["type"] == CONTAINER][1:]
+        today_box, total_box = [c for c in payload if c["type"] == CONTAINER][1:3]
         self.assertEqual([d for _, d in buttons_in(today_box)], [False, True])  # 마지막 페이지 ▶ 잠금
         self.assertEqual([d for _, d in buttons_in(total_box)], [False, False])
         self.assertEqual(PAGE_SIZE, 10)

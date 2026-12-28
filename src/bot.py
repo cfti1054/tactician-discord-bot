@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from activity_tracker import setup_activity_tracker
 from command_toggles import setup_command_toggles
+from island_commands import sync_global_commands
 from site_accounts import setup_site_accounts
 from steam import setup_steam_deals
 from team import setup_team_formation
@@ -219,7 +220,7 @@ bot = commands.Bot(
 
 
 async def setup_hook():
-    setup_command_toggles(bot, CONFIG_FILE)
+    bot.command_roles = setup_command_toggles(bot, CONFIG_FILE)
     await setup_activity_tracker(bot, guild_id=GUILD_ID)
     await setup_tft_digest(bot, guild_id=GUILD_ID)
     await setup_steam_deals(bot, guild_id=GUILD_ID)
@@ -240,8 +241,8 @@ async def on_ready():
         synced = await bot.tree.sync(guild=guild)
         print(f"서버 동기화 완료 : {len(synced)}개 (guild_id={GUILD_ID})")
     else:
-        synced = await bot.tree.sync()
-        print(f"전역 동기화 완료 : {len(synced)}개 (반영까지 최대 1시간 소요)")
+        count = await sync_global_commands(bot)
+        print(f"전역 동기화 완료 : {count}개 (반영까지 최대 1시간 소요)")
 
     print(f"{bot.user} 로그인 완료!")
 
@@ -296,7 +297,7 @@ async def help_command(interaction: discord.Interaction):
             "**⚔️ 내전·팀** `/팀정하기` `/티어등록` `/내전랭킹` `/내전전적`\n"
             "**📢 공지·서버** `/공지` `/공지설정` `/멤버목록` `/채팅삭제` `/명령설정`\n"
             "**📊 활동·출석** `/출석조회` `/활동통계` `/활동현황채널`\n"
-            "**🌳 나무 정원** `/정원` — 내 활동으로 자라는 3D 나무\n"
+            "**⛵ 먼종별 아일랜드** `/아일랜드` — 음성 채널 섬과 내 선박 보기\n"
             "**🎮 게임 소식** `/tft패치` `/tft소식` `/스팀할인`"
         ),
         color=discord.Color.gold(),

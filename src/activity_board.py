@@ -1,10 +1,11 @@
-"""실시간 활동 현황판 — 고정 채널 메시지 1개를 세 칸으로 보여 준다.
+"""실시간 활동 현황판 — 고정 채널 메시지 1개를 네 칸으로 보여 준다.
 
   📊 오늘의 활동      — 지금 음성 채널 인원·음소거 상태, 오늘 합계
   🏆 오늘 활동 순위   — 오늘(KST) 음성 시간 → 채팅 수, 10명씩 ◀ ▶
   📈 전체 통계 순위   — 서버에 있는 멤버의 한 달(1일~말일, KST) 5개 항목, 📅 월 선택 + 10명씩 ◀ ▶
+  🏝️ 먼종별 아일랜드 — 누른 멤버의 지도 열기
 
-버튼·드롭다운은 모두 현황판 메시지 자체를 수정한다(새 메시지·알림 없음).
+아일랜드 입장 외의 버튼·드롭다운은 현황판 메시지 자체를 수정한다.
 화면 계산은 순수 함수로 두고(테스트 용이), 메시지 게시·수정은 ActivityTracker Cog가 맡는다.
 """
 
@@ -26,7 +27,7 @@ BOARD_PAGE_RESET_SECONDS = 180.0  # 넘긴 페이지는 이 시간 동안 아무
 BOARD_MAX_VOICE_ROWS = 15
 PAGE_SIZE = 10  # 순위 박스 한 페이지 인원
 
-# 메시지 전체 텍스트 4000자 제한을 세 칸과 하단 문구가 나눠 쓴다
+# 메시지 전체 텍스트 4000자 제한을 네 칸과 하단 문구가 나눠 쓴다
 TODAY_TEXT_LIMIT = 1350
 TODAY_RANK_TEXT_LIMIT = 1000
 TOTAL_RANK_TEXT_LIMIT = 1450
@@ -38,6 +39,7 @@ SECTIONS = (SECTION_TODAY, SECTION_TOTAL)
 TODAY_COLOR = discord.Colour.green()
 RANK_COLOR = discord.Colour.gold()
 TOTAL_COLOR = discord.Colour.blurple()
+ISLAND_COLOR = discord.Colour.teal()
 MEDALS = ("🥇", "🥈", "🥉")
 WEEKDAYS = ("월", "화", "수", "목", "금", "토", "일")
 NO_MENTIONS = discord.AllowedMentions.none()
@@ -352,6 +354,32 @@ def _get_cog(interaction: discord.Interaction):
     return interaction.client.get_cog("ActivityTracker")
 
 
+class BoardIslandButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"activity:board:island",
+):
+    def __init__(self) -> None:
+        super().__init__(
+            discord.ui.Button(
+                label="아일랜드 입장하기",
+                emoji="🏝️",
+                style=discord.ButtonStyle.primary,
+                custom_id="activity:board:island",
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = _get_cog(interaction)
+        if cog is None:
+            await interaction.response.send_message("아일랜드를 준비 중입니다. 잠시 후 다시 눌러 주세요.", ephemeral=True)
+            return
+        await cog.handle_board_island(interaction)
+
+
 class BoardRefreshButton(
     discord.ui.DynamicItem[discord.ui.Button],
     template=r"activity:board:refresh",
@@ -499,6 +527,15 @@ def build_board_view(
             discord.ui.ActionRow(BoardMonthSelect.build(months, month_key(total_month), now)),
             _page_row(SECTION_TOTAL, total_page, len(total_rows)),
             accent_colour=TOTAL_COLOR,
+        )
+    )
+    view.add_item(
+        discord.ui.Container(
+            discord.ui.TextDisplay(
+                content="## 🏝️ 먼종별 아일랜드\n음성 채널마다 섬이 생겨요. 내 배와 친구들이 정박한 섬을 찾아보세요."
+            ),
+            discord.ui.ActionRow(BoardIslandButton()),
+            accent_colour=ISLAND_COLOR,
         )
     )
     view.add_item(discord.ui.ActionRow(BoardRefreshButton()))
