@@ -1256,7 +1256,9 @@ if (live) {
     async function connect() {
       let notice = '[SDK 파일] 활동 모듈을 불러올 수 없어요. 웹 서비스 빌드를 확인해 주세요.';
       try {
-        const {enterIsland} = await import('./discord-activity.js');
+        const script = document.currentScript;
+        const activityUrl = new URL(script.dataset.activitySrc || 'discord-activity.js', script.src);
+        const {enterIsland} = await import(activityUrl.href);
         notice = '[입장] 디스코드 계정을 확인하지 못했어요.';
         token = await enterIsland();
       } catch (error) {

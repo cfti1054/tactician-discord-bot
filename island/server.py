@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -22,6 +24,18 @@ def _bot_url() -> str:
     return os.getenv("BOT_API_URL", "").strip().rstrip("/")
 
 
+def _entry_pages(directory: Path) -> dict[str, str]:
+    """Discord 프록시에서 배포 전 파일을 재사용하지 않도록 내용별로 주소를 구분한다."""
+    pages = {name: (directory / name).read_text(encoding="utf-8") for name in ("index.html", "ships.html")}
+    for asset in directory.iterdir():
+        if asset.suffix not in {".js", ".css"}:
+            continue
+        version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+        for name, html in pages.items():
+            pages[name] = html.replace(f'="{asset.name}"', f'="{asset.name}?v={version}"')
+    return pages
+
+
 def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBaseTransport] = None) -> FastAPI:
     base = (bot_url if bot_url is not None else _bot_url()).rstrip("/")
     client = httpx.AsyncClient(timeout=TIMEOUT, transport=transport)
@@ -32,6 +46,16 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
         await client.aclose()
 
     app = FastAPI(title="먼종별 아일랜드", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    pages = _entry_pages(Path(STATIC_DIR))
+
+    @app.get("/")
+    @app.get("/index.html")
+    async def index() -> HTMLResponse:
+        return HTMLResponse(pages["index.html"], headers={"Cache-Control": "no-store"})
+
+    @app.get("/ships.html")
+    async def ships() -> HTMLResponse:
+        return HTMLResponse(pages["ships.html"], headers={"Cache-Control": "no-store"})
 
     @app.get("/health", include_in_schema=False)
     async def health() -> dict:

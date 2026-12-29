@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -41,6 +43,38 @@ def member(uid):
 def channel(cid, *users, visible=True):
     return Obj(id=cid, name=f"채널{cid}", members=list(users),
                permissions_for=lambda viewer: Obj(view_channel=visible))
+
+
+class IslandAssetTest(unittest.TestCase):
+    def test_entry_pages_cannot_be_reused_after_deploy(self):
+        with TestClient(web_app("")) as client:
+            for path in ("/?frame_id=f", "/index.html", "/ships.html"):
+                with self.subTest(path=path):
+                    page = client.get(path)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn("no-store", page.headers.get("cache-control", ""))
+
+    def test_cached_map_and_sdk_are_replaced_on_deploy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / "static"
+            shutil.copytree(ROOT / "island" / "static", assets)
+
+            def deploy(content):
+                for name in ("island.js", "discord-activity.js"):
+                    (assets / name).write_text(content, encoding="utf-8")
+                with patch("island.server.STATIC_DIR", str(assets)), TestClient(web_app("")) as client:
+                    page = client.get("/?frame_id=new-session")
+                    urls = dict(re.findall(r'src="((?:island|discord-activity)\.js)([^"]*)"', page.text))
+                    self.assertEqual(set(urls), {"island.js", "discord-activity.js"})
+                    for name, suffix in urls.items():
+                        self.assertEqual(client.get("/" + name + suffix).text, content)
+                    return urls
+
+            old = deploy("first")
+            self.assertEqual(old, deploy("first"))
+            new = deploy("second")
+            for asset in old:
+                self.assertNotEqual(old[asset], new[asset])
 
 
 class IslandTest(unittest.TestCase):
