@@ -1253,12 +1253,24 @@ if (live) {
   if (embedded) {
     const status = document.getElementById('mi-status');
     status.textContent = '디스코드 계정을 확인하는 중…';
-    import('./discord-activity.js')
-      .then(({enterIsland}) => enterIsland())
-      .then(value => { token = value; return refresh(); })
-      .catch(() => {
-        status.textContent = '아일랜드에 입장하지 못했어요. 서버에서 활동을 다시 열거나 /아일랜드로 개인 링크를 받아 주세요.';
-      });
+    async function connect() {
+      let notice = '[SDK 파일] 활동 모듈을 불러올 수 없어요. 웹 서비스 빌드를 확인해 주세요.';
+      try {
+        const {enterIsland} = await import('./discord-activity.js');
+        notice = '[입장] 디스코드 계정을 확인하지 못했어요.';
+        token = await enterIsland();
+      } catch (error) {
+        status.textContent = (error?.notice || notice) + ' 디스코드에서 /아일랜드로 개인 링크를 받을 수 있어요. ';
+        const retry = document.createElement('button');
+        retry.className = 'btn';
+        retry.textContent = '다시 시도';
+        retry.onclick = () => location.reload();
+        status.append(retry);
+        return;
+      }
+      await refresh();
+    }
+    connect();
   } else if (/^[0-9.]+[A-Za-z0-9_-]+$/.test(token) && token.length <= 100) refresh();
   else document.getElementById('mi-status').textContent = '디스코드에서 /아일랜드 링크를 다시 받아 주세요.';
 } else {

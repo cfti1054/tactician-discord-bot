@@ -9,6 +9,8 @@ test('Discord SDK handshake, guild login and authentication', async () => {
     search: '?frame_id=f&instance_id=i&platform=desktop&guild_id=456',
   };
   const calls = [];
+  let approvalError;
+  let status = 200;
   let receive;
   function reply(payload) {
     queueMicrotask(() => receive({origin, data:[1, payload]}));
@@ -25,6 +27,10 @@ test('Discord SDK handshake, guild login and authentication', async () => {
     calls.push(cmd);
     if (cmd === 'AUTHORIZE') {
       assert.deepEqual(args.scope, ['identify']);
+      if (approvalError) {
+        reply({cmd, nonce, evt:'ERROR', data:approvalError});
+        return;
+      }
       reply({cmd, nonce, evt:null, data:{code:'example'}});
     } else if (cmd === 'AUTHENTICATE') {
       assert.equal(args.access_token, 'mock');
@@ -42,11 +48,26 @@ test('Discord SDK handshake, guild login and authentication', async () => {
     addEventListener(type, fn) { if (type === 'message') receive = fn; },
   };
   globalThis.fetch = async (path, request) => {
+    calls.push('POST');
     assert.equal(path, '/api/v1/island/activity');
     assert.deepEqual(JSON.parse(request.body), {code:'example', guild_id:'456'});
+    if (status !== 200) return new Response('private upstream details', {status});
     return Response.json({access_token:'mock', token:'456.789.0.signature'});
   };
   const {enterIsland} = await import('./static/discord-activity.js');
   assert.equal(await enterIsland(), '456.789.0.signature');
-  assert.deepEqual(calls, ['AUTHORIZE', 'AUTHENTICATE']);
+  assert.deepEqual(calls, ['AUTHORIZE', 'POST', 'AUTHENTICATE']);
+
+  calls.length = 0;
+  approvalError = {code:4000, message:'Invalid redirect_uri: private auth details'};
+  await assert.rejects(enterIsland(), error =>
+    error.notice.includes('[승인 4000]') && error.notice.includes('Redirects') && !error.notice.includes('private'));
+  assert.deepEqual(calls, ['AUTHORIZE']);
+
+  calls.length = 0;
+  approvalError = undefined;
+  status = 502;
+  await assert.rejects(enterIsland(), error =>
+    error.notice.includes('[서버 인증 502]') && !error.notice.includes('private'));
+  assert.deepEqual(calls, ['AUTHORIZE', 'POST']);
 });
