@@ -46,6 +46,22 @@ def channel(cid, *users, visible=True):
 
 
 class IslandAssetTest(unittest.TestCase):
+    def test_map_entry_only_offers_live_view_and_inline_catalogue(self):
+        with TestClient(web_app("")) as client:
+            for path in ("/", "/?frame_id=f", "/index.html"):
+                with self.subTest(path=path):
+                    html = client.get(path).text
+                    for control in ("체험판", "data-hours", "mi-create", "mi-join", "mi-mute", "mi-stream"):
+                        self.assertNotIn(control, html)
+                    self.assertIn('id="mi-guide"', html)
+                    self.assertIn('id="mi-view"', html)
+                    self.assertNotIn('id="mi-day"', html)
+                    self.assertRegex(html, r'src="daylight\.js\?v=[a-f0-9]+"')
+                    self.assertRegex(html, r'src="navigation\.js\?v=[a-f0-9]+"')
+                    self.assertRegex(html, r'src="world\.js\?v=[a-f0-9]+"')
+                    self.assertNotIn('target="_blank"', html)
+                    self.assertRegex(html, r'src="ships\.js\?v=[a-f0-9]+"')
+
     def test_entry_pages_cannot_be_reused_after_deploy(self):
         with TestClient(web_app("")) as client:
             for path in ("/?frame_id=f", "/index.html", "/ships.html"):
@@ -60,12 +76,13 @@ class IslandAssetTest(unittest.TestCase):
             shutil.copytree(ROOT / "island" / "static", assets)
 
             def deploy(content):
-                for name in ("island.js", "discord-activity.js"):
+                for name in ("island.js", "discord-activity.js", "harbor.js"):
                     (assets / name).write_text(content, encoding="utf-8")
                 with patch("island.server.STATIC_DIR", str(assets)), TestClient(web_app("")) as client:
                     page = client.get("/?frame_id=new-session")
-                    urls = dict(re.findall(r'src="((?:island|discord-activity)\.js)([^"]*)"', page.text))
-                    self.assertEqual(set(urls), {"island.js", "discord-activity.js"})
+                    urls = dict(re.findall(r'src="((?:island|discord-activity|harbor)\.js)([^"]*)"', page.text))
+                    self.assertEqual(set(urls), {"island.js", "discord-activity.js", "harbor.js"})
+                    self.assertIn(f'data-harbor-src="harbor.js{urls["harbor.js"]}"', client.get("/ships.html").text)
                     for name, suffix in urls.items():
                         self.assertEqual(client.get("/" + name + suffix).text, content)
                     return urls
@@ -222,6 +239,7 @@ class IslandTest(unittest.TestCase):
             self.assertEqual(res.status_code, 200)
             self.assertIn("no-store", res.headers["cache-control"])
             world = res.json()
+            self.assertEqual(world["server_time_ms"], int(now.timestamp() * 1000))
             self.assertEqual(world["self_id"], str(USER))
             self.assertEqual(world["seconds"], 38700)
             self.assertEqual([c["id"] for c in world["channels"]], ["1", "2"])

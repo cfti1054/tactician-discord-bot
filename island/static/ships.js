@@ -1,10 +1,59 @@
-(() => {
+const harborUrl = new URL(document.currentScript.dataset.harborSrc, document.currentScript.src);
+
+function mountShipCatalogue(catalogue) {
   'use strict';
-  const { levels, ranks, makeMesh, ship, viewMatrix, add, dot } = IslandModels;
-  const byId = id => document.getElementById(id);
-  const dialog = document.querySelector('dialog');
+  if (catalogue.querySelector('#fleet')) return;
+  const { levels, ranks } = IslandModels;
+  catalogue.innerHTML = `
+  <header>
+    <div class="catalogue-title">
+      <p class="brand">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M11 2 3 15h8ZM13 5v10h8ZM1 17h22l-4 5H5Z"/>
+        </svg>
+        먼종별 아일랜드
+      </p>
+      <h1>선박 도감</h1>
+    </div>
+    <div id="paint" role="group" aria-label="미리보기 색상"><span>선박 색상</span></div>
+  </header>
+  <p class="hint">누적 음성 시간에 따라 배가 성장해요. 배를 선택하면 확대해서 돌려볼 수 있어요.</p>
+  <p id="preview-status" role="status" class="hint">선박을 불러오는 중…</p>
+  <section id="fleet" aria-label="단계별 선박"></section>
+  <template id="card">
+    <button class="ship" type="button" aria-haspopup="dialog">
+      <span class="level"></span>
+      <canvas width="480" height="446" aria-hidden="true"></canvas>
+      <strong></strong>
+      <span class="hours"></span>
+    </button>
+  </template>
+
+<dialog class="ship-detail" aria-labelledby="ship-title">
+  <div class="line">
+    <span id="rank" class="level"></span>
+    <button class="btn btn-ghost" id="close" aria-label="닫기">닫기 ×</button>
+  </div>
+  <canvas id="detail" width="1000" height="840" aria-label="드래그하거나 방향키로 선박 회전" tabindex="0"></canvas>
+  <div class="line">
+    <button class="btn" id="prev" aria-label="이전 선박">‹</button>
+    <div>
+      <h2 id="ship-title" aria-live="polite"></h2>
+      <p class="hours" id="requirement"></p>
+    </div>
+    <button class="btn" id="next" aria-label="다음 선박">›</button>
+  </div>
+  <p id="feature"></p>
+  <div class="line">
+    <span class="text-small">드래그 · 방향키로 회전</span>
+    <button class="btn" id="reset">시점 초기화</button>
+  </div>
+</dialog>`;
+  const byId = id => catalogue.querySelector('#' + id);
+  const dialog = catalogue.querySelector('dialog');
   const detail = byId('detail');
   const colors = [
+    ['기본 색상', null],
     ['주황', '#ff7444'], ['노랑', '#ffbb38'], ['민트', '#2fb7aa'],
     ['하늘', '#69c9ef'], ['보라', '#bd81ff'], ['분홍', '#ef80b3']
   ];
@@ -12,123 +61,24 @@
     '낮은 나무 선체에 노 두 개와 세 줄의 벤치를 얹었어요.',
     '돛대 하나에 삼각 돛 두 장을 펼쳐요.',
     '두 단으로 부푼 사각 돛과 창문이 달린 선실이 생겨요.',
-    '돛대 두 개에 앞뒤로 깃발을 달았어요.',
+    '두 돛대에 사각 돛을 달고 뱃머리에 삼각 돛을 더했어요.',
     '세 번째 돛대와 뱃머리의 긴 활대가 더해져요.',
     '금빛 테두리를 두르고 양쪽에 대포를 네 문씩 실었어요.',
-    '돛대마다 금빛 장식이 생기고 뒤쪽 돛이 금색으로 바뀌어요.',
-    '선체 양옆에 빛나는 금빛 띠가 생겨요.',
+    '돛마다 금빛 테두리를 두르고 맨 위 돛을 한 가지 색으로 물들였어요.',
+    '가운데 돛대가 높아지고 꼭대기에 금빛 장식이 생겨요.',
     '바닷빛으로 빛나는 돛과 어두운 선체가 특징이에요. 유령선의 색상은 고정돼요.',
     '돛 대신 기낭을 달아 물 위로 떠올라요.'
   ];
 
-  // All cards share a single depth buffer. Copy each finished frame to a 2D canvas.
-  function createRenderer() {
-    const surface = document.createElement('canvas');
-    const gl = surface.getContext('webgl2', {antialias:true, alpha:true});
-    if (!gl) return drawTriangles;
-    const program = gl.createProgram();
-    function attach(type, source) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, '#version 300 es\n' + source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-      gl.deleteShader(shader);
-    }
-    attach(gl.VERTEX_SHADER, `
-      layout(location=0) in vec3 point;
-      layout(location=1) in vec3 normal;
-      layout(location=2) in vec4 color;
-      uniform mat4 camera;
-      uniform vec3 eye;
-      out vec3 shade;
-      void main(){
-        gl_Position = camera * vec4(point,1.);
-        vec3 n = dot(normal,eye) < 0. ? -normal : normal;
-        float light = .67 + .46 * max(0., dot(n,vec3(-.45,.79,.40)));
-        shade = color.rgb * mix(light,.34 + .74 * light,color.w);
-      }`);
-    attach(gl.FRAGMENT_SHADER, `
-      precision highp float;
-      in vec3 shade;
-      out vec4 result;
-      void main(){result=vec4(shade,1.);}`);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return drawTriangles;
-    gl.useProgram(program);
-    gl.enable(gl.DEPTH_TEST);
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-    for (let i=0;i<3;i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i,i===2?4:3,gl.FLOAT,false,40,i*12);
-    }
-    const camera = gl.getUniformLocation(program,'camera');
-    const eye = gl.getUniformLocation(program,'eye');
-    let uploaded;
-    return (ctx, data, matrix, direction) => {
-      const {width,height} = ctx.canvas;
-      if (surface.width !== width || surface.height !== height) {
-        surface.width = width;
-        surface.height = height;
-        gl.viewport(0,0,width,height);
-      }
-      if (uploaded !== data) {
-        gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-        uploaded = data;
-      }
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(camera,false,matrix);
-      gl.uniform3fv(eye,direction);
-      gl.drawArrays(gl.TRIANGLES,0,data.length/10);
-      ctx.drawImage(surface,0,0);
-    };
-  }
-
-  function drawTriangles(ctx, data, matrix, direction) {
-    const triangles = [];
-    const {width,height} = ctx.canvas;
-    for (let i=0;i<data.length;i+=30) {
-      let depth = 0;
-      const points = [i,i+10,i+20].map(j => {
-        const [x,y,z] = data.subarray(j,j+3);
-        depth += dot(direction,[x,y,z]);
-        const axis = k => matrix[k]*x+matrix[k+4]*y+matrix[k+8]*z+matrix[k+12];
-        return [(1+axis(0))*width/2,(1-axis(1))*height/2];
-      });
-      const n = data.subarray(i+3,i+6);
-      const key = dot(n,[-.45,.79,.40])*Math.sign(dot(n,direction));
-      const light = .67+.46*Math.max(0,key);
-      const brightness = data[i+9] ? .34+.74*light : light;
-      const rgb = Array.from(data.subarray(i+6,i+9), v => Math.round(255*v*brightness));
-      triangles.push({points, depth, color:'rgb('+rgb.join(',')+')'});
-    }
-    for (const {points,color} of triangles.sort((a,b)=>a.depth-b.depth)) {
-      ctx.beginPath();
-      ctx.moveTo(...points[0]);
-      ctx.lineTo(...points[1]);
-      ctx.lineTo(...points[2]);
-      ctx.closePath();
-      ctx.fillStyle = ctx.strokeStyle = color;
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  const render = createRenderer();
-  const homeAngle = -.34;
-  const homePitch = .35;
-  let index = 0, angle = homeAngle, pitch = homePitch, meshes = [];
-  function draw(canvas, level, azimuth, elevation) {
-    const ctx = canvas.getContext('2d');
-    const {sin,cos} = Math;
-    const direction = [sin(azimuth)*cos(elevation),sin(elevation),cos(azimuth)*cos(elevation)];
-    const center = [0,level===0 ? .2 : level===9 ? .92 : 1,0];
-    const half = level===0 ? 1.38 : 1.57;
-    const matrix = viewMatrix(add(center,direction),center,half*canvas.width/canvas.height,half,6);
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    render(ctx,meshes[level],matrix,direction);
-  }
+  const homeAngle = .28;
+  const homePitch = .32;
+  let index = 0, angle = homeAngle, pitch = homePitch;
+  let draw, paint = null;
   function redraw() {
-    draw(detail,index,angle,pitch);
+    draw(detail, index, angle, pitch, paint);
+  }
+  function redrawCards() {
+    cards.forEach((canvas,i) => draw(canvas, i, homeAngle, i === 0 ? .62 : homePitch, paint));
   }
   const label = i => 'LV. '+String(i+1).padStart(2,'0');
   const requirement = i => i===0 ? '기본 지급' : levels[i].toLocaleString('ko-KR')+'시간';
@@ -143,6 +93,7 @@
   }
   const cards = ranks.map((name,i) => {
     const button = byId('card').content.firstElementChild.cloneNode(true);
+    button.disabled = true;
     button.querySelector('.level').textContent = label(i);
     button.querySelector('strong').textContent = name;
     button.querySelector('.hours').textContent = requirement(i);
@@ -152,18 +103,38 @@
   });
   for (const [name,color] of colors) {
     const button = document.createElement('button');
-    button.style.setProperty('--paint', color);
+    if (color) button.style.setProperty('--paint', color);
+    button.setAttribute('aria-pressed', String(color === null));
     button.setAttribute('aria-label', name);
     button.onclick = () => {
       for (const other of byId('paint').querySelectorAll('button')) {
         other.setAttribute('aria-pressed', String(other===button));
       }
-      meshes = levels.map(hours => makeMesh(()=>ship({hours,color})));
-      cards.forEach((canvas,i)=>draw(canvas,i,homeAngle,i===0 ? .62 : homePitch));
+      paint = color;
+      if (draw) redrawCards();
     };
     byId('paint').append(button);
   }
-  byId('paint').querySelector('button').click();
+  async function loadPreview() {
+    const status = byId('preview-status');
+    status.textContent = '선박을 불러오는 중…';
+    try {
+      const {createShipPreview} = await import(harborUrl.href);
+      draw = await createShipPreview();
+      redrawCards();
+      for (const card of byId('fleet').children) card.disabled = false;
+      status.hidden = true;
+    } catch {
+      draw = null;
+      status.textContent = '선박을 표시할 수 없어요. 연결 상태와 WebGL 2 지원 여부를 확인해 주세요. ';
+      const retry = document.createElement('button');
+      retry.className = 'btn';
+      retry.textContent = '다시 시도';
+      retry.onclick = loadPreview;
+      status.append(retry);
+    }
+  }
+  loadPreview();
   byId('close').onclick = () => dialog.close();
   byId('prev').onclick = () => show(index-1);
   byId('next').onclick = () => show(index+1);
@@ -172,10 +143,14 @@
     pitch = homePitch;
     redraw();
   };
+  let pendingFrame = 0;
   function rotateBy(dx,dy) {
     angle -= dx;
     pitch = Math.min(1.45,Math.max(-.2,pitch+dy));
-    redraw();
+    if (!pendingFrame) pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      if (dialog.open) redraw();
+    });
   }
   let drag;
   detail.onpointerdown = event => {
@@ -195,4 +170,7 @@
     event.preventDefault();
     rotateBy(...delta[event.key]);
   };
-})();
+}
+
+const standaloneCatalogue = document.querySelector('main.catalogue');
+if (standaloneCatalogue) mountShipCatalogue(standaloneCatalogue);

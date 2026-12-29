@@ -264,10 +264,13 @@ SITE_ACCOUNT_SYNC_KEY=<Railway에 넣은 키>
 
 - 누적 음성 시간이 0, 5, 15, 30, 60, 100, 200, 350, 500, 1,000시간에 도달하면 선박이 성장합니다. 일일 상한은 없습니다.
 - 기존 음성 활동은 본섬과 개인 선박 성장에 반영합니다. 채널별 시간은 집계하지 않습니다.
-- [선박 도감](island/static/ships.html)에서 10단계 선박을 비교하고 원하는 배를 눌러 3D로 돌려볼 수 있습니다. 도감은 활동 기록을 변경하지 않습니다.
+- 왼쪽 선박 도감 또는 웹 서비스의 `/ships.html`에서 Blender로 제작한 선박 10종을 비교하고 3D로 돌려볼 수 있습니다. 색상 미리보기는 활동 기록에 영향을 주지 않습니다.
+- 지도와 도감은 WebGL 2를 지원하는 브라우저에서 열립니다. 오른쪽 위 화면 설정에서 해상도와 FPS를 확인할 수 있습니다. 자동 모드는 성능이 떨어지면 해상도를 낮춥니다. 가볍게 모드는 수면 반사를 생략하고 최대 30 FPS로 동작합니다.
 - 개인 링크는 24시간 유효하며 다른 사람에게 공유하면 그 사람도 같은 지도를 볼 수 있습니다. 키를 변경하면 기존 링크가 모두 만료됩니다.
 - 웹 서비스는 지도 조회(`GET /api/v1/island/world`, `X-Island-Token` 헤더)와 활동 인증(`POST /api/v1/island/activity`)을 봇으로 전달합니다. 봇이 멤버 자격과 채널 열람 권한을 확인합니다. 페이지를 보는 동안 5초 간격으로 갱신하며 봇 계정은 표시하지 않습니다.
-- 개인 링크 없이 열면 체험판으로 실행됩니다. 체험판에서 채널 생성·삭제, 입장·이동·퇴장, 방송·음소거, 시간 추가를 시험할 수 있습니다. 이 변경은 해당 브라우저에만 저장됩니다.
+- 디스코드 활동과 개인 링크에서 같은 실시간 지도가 창 전체에 표시됩니다. 왼쪽에서 선박 도감과 음성 채널 목록을 열 수 있습니다. 주소만 열면 입장 방법을 안내하며 서버 정보는 표시하지 않습니다.
+- 서브 섬이나 깃발에 마우스를 올리면 깃발이 펼쳐져 음성 채널 이름과 접속 인원수를 보여 줍니다. 클릭하면 섬이 확대됩니다. 터치 화면에서는 한 번 탭해 정보를 보고 같은 섬을 다시 탭해 확대합니다.
+- 봇 시각을 기준으로 한국 시간(KST) 05시부터 07시까지 해가 뜨고 17시부터 19시까지 해가 집니다. 밤에는 등대와 항구 조명이 밝아집니다. 계절과 관계없이 같은 시간표를 사용합니다.
 
 #### Railway 설정
 
@@ -278,20 +281,33 @@ SITE_ACCOUNT_SYNC_KEY=<Railway에 넣은 키>
 
 #### 현황판에서 디스코드 활동으로 열기
 
-1. 웹 서비스는 `island/Dockerfile`로 빌드합니다. 빌드 시 Discord Embedded App SDK를 묶어 정적 파일로 제공합니다. 직접 실행하는 환경에서는 `island` 폴더에서 `npm ci`와 `npm run build`를 먼저 실행합니다. 웹 링크와 체험판만 쓰는 경우에는 이 단계가 필요 없습니다.
+1. 웹 서비스는 `island/Dockerfile`로 빌드합니다. 빌드 단계가 Discord Embedded App SDK와 Three.js 형식의 3D 지도를 각각 `static/discord-activity.js`와 `static/harbor.js`로 묶습니다. 두 파일은 자동 생성되므로 Git에 추가하지 않습니다. 배포할 때 `island/harbor/` 아래의 소스와 압축 모델 파일(`port.bin.gz`, `ocean.gz`, `parts.json`)은 포함해야 합니다. 서버에 Blender를 설치할 필요가 없습니다.
 2. [Discord Developer Portal](https://discord.com/developers/applications)에서 **기존 봇과 같은 앱**을 선택합니다. OAuth2의 Redirects가 비었다면 `https://127.0.0.1`을 등록합니다. Activities의 URL Mappings에서 루트 경로 `/`를 아일랜드 웹 서비스의 공개 HTTPS 도메인에 연결하고 Activities를 활성화합니다. [Discord 공식 설정 안내](https://docs.discord.com/developers/activities/building-an-activity)
 3. **봇 서비스**의 `DISCORD_CLIENT_SECRET`에 해당 앱의 OAuth2 Client Secret을 설정하고 봇을 재시작합니다. 봇 토큰과는 별도 값입니다. 기존 현황판은 준비 완료 후 자동으로 갱신됩니다.
 4. 현황판의 **🏝️ 아일랜드 입장하기** 버튼을 누릅니다. 처음에는 계정 확인을 위한 `identify` 권한이 필요합니다. 활동 실행 요청이 거절되면 개인 웹 링크를 사용할 수 있습니다. 활동이 열린 뒤 인증에 실패하면 `/아일랜드`로 웹 링크를 받을 수 있습니다.
 
 #### 로컬 실행
 
-체험판은 [index.html](island/static/index.html)을 직접 열어 볼 수 있습니다. 봇과 연결할 때는 봇의 `ISLAND_URL`을 `http://127.0.0.1:8080/`로 설정하고 별도 터미널에서 실행합니다.
+봇의 `ISLAND_URL`을 `http://127.0.0.1:8080/`로 설정하고 저장소 루트에서 아래 명령을 실행합니다. Node.js 24 기준이며 개인 링크에도 3D 지도 빌드가 필요합니다. 디스코드에서 `/아일랜드`로 발급받은 개인 링크를 같은 컴퓨터에서 엽니다. 도감만 확인하려면 `http://127.0.0.1:8080/ships.html`을 엽니다.
 
 ```powershell
+npm --prefix island ci --include=dev --ignore-scripts
+npm --prefix island run build
 python -m pip install -r island/requirements.txt
 $env:BOT_API_URL = "http://127.0.0.1:8000"
 $env:PORT = "8080"
 python island/server.py
+```
+
+#### 3D 모델을 편집할 때
+
+본섬 배치는 `island/harbor/world.py`의 `main()`, 채널 섬은 `satellite()`, 선박은 `ships.py`에서 정의합니다. 모델을 수정했다면 별도의 Python 3.11 환경에서 아래 명령으로 웹용 메시와 해안선 데이터를 다시 생성합니다. `blend.py`가 같은 디렉터리의 `Archipelago.blend`를 덮어쓰므로 수동 편집한 원본은 다른 이름으로 보관하세요. 이 과정은 모델을 변경할 때만 필요합니다.
+
+```powershell
+python -m pip install bpy==4.5.4 numpy==1.26.4
+python island/harbor/blend.py
+python island/harbor/ocean.py
+npm --prefix island test
 ```
 
 ## REST API

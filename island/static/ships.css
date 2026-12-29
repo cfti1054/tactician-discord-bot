@@ -1,43 +1,63 @@
-main { max-width: 1320px; padding: clamp(16px, 3vw, 40px) }
-body { background: radial-gradient(ellipse at 30% 0, #134152, transparent 62%), #071925 }
-header, .line, #paint, .brand { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-header, .line { justify-content:space-between }
+main.catalogue { margin:auto; max-width: 1320px; padding: clamp(16px, 3vw, 40px) }
+body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, transparent 62%), #071925 }
+.catalogue header, .line, #paint, .brand { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.catalogue header, .line { justify-content:space-between }
 .brand { color:#81f4db; font-size:14px; font-weight:700; gap:7px }
-h1 { margin-top:4px; font-size:clamp(26px, 3vw, 36px); letter-spacing:-.05em }
+.catalogue h1 { margin-top:4px; font-size:clamp(26px, 3vw, 36px); letter-spacing:-.05em }
 .hint { color:#b4cedb; margin:6px 0 24px; font-size:.94rem; word-break:keep-all }
 #paint { font-size:.84rem; color:#bdd3dc }
-#paint button { background:var(--paint); width:22px; height:22px; border-radius:100%; border:2px solid #123342; cursor:pointer }
+#paint button { background:var(--paint,conic-gradient(#ff7444, #ffbb38, #2fb7aa, #69c9ef, #bd81ff, #ff7444)); width:22px; height:22px; border-radius:100%; border:2px solid #123342; cursor:pointer }
 #paint button[aria-pressed=true] { box-shadow:0 0 0 2px #fff }
 #fleet { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(9px,1.2vw,16px) }
-.ship, dialog {
+.ship, .ship-detail {
   color:var(--foreground);
   background:radial-gradient(ellipse at 50% 44%, #24576c 0%, transparent 68%),linear-gradient(#113548,#0c2739);
   border:1px solid #305467; border-radius:18px;
   text-align:center; font:inherit;
 }
 .ship { cursor:zoom-in; padding:0 0 16px; position:relative; overflow:hidden }
+.ship:disabled { cursor:wait }
 .ship:hover { border-color:#80f6da; background-color:#173c4e }
 .ship:hover canvas { transform:scale(1.04) }
 .ship canvas { width:100%; transition:transform .18s ease; margin:18px auto 0 }
-canvas { display:block; background:radial-gradient(ellipse 42% 5.5% at 50% 87%, #0418248f, transparent) }
+.catalogue canvas { display:block; background:radial-gradient(ellipse 42% 5.5% at 50% 87%, #0418248f, transparent) }
 .ship strong { display:block; font-size:clamp(15px,1.5vw,19px); letter-spacing:-.03em }
 .level { color:#82e8d8; font-weight:700; font-size:.76rem; letter-spacing:.06em; font-variant-numeric:tabular-nums }
 .ship .level { position:absolute; left:14px; top:11px; z-index:1 }
 .hours { font-size:.84rem; color:#b7ced8 }
-dialog { width:min(94vw,570px); padding:15px 20px 20px; max-height:94dvh }
-dialog::backdrop { background:#020e19dc; backdrop-filter:blur(5px) }
+.ship-detail { width:min(94vw,570px); padding:15px 20px 20px; max-height:94dvh }
+.ship-detail::backdrop { background:#020e19dc; backdrop-filter:blur(5px) }
 #detail { width:min(100%,54vh); margin:0 auto; touch-action:none; cursor:grab }
 #detail:active { cursor:grabbing }
 #prev,#next { font-size:26px; line-height:1; width:48px }
-h2 { margin:0; font-size:1.35rem }
+.ship-detail h2 { margin:0; font-size:1.35rem }
 #feature { font-size:.96rem; color:#d6e8ed; padding:14px 0 20px; word-break:keep-all }
 @media(max-width:880px){ #fleet { grid-template-columns:repeat(3,minmax(0,1fr)) } }
 @media(max-width:590px){
   #fleet { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  header { align-items:start; flex-direction:column }
+  .catalogue header { align-items:start; flex-direction:column }
   #paint { margin:6px 0 }
   .hint { font-size:.84rem; margin-bottom:16px }
   .ship { padding-bottom:10px }
   .ship .level { top:7px; left:10px }
-  dialog { padding:12px }
+  .ship-detail { padding:12px }
+}
+
+.drawer .catalogue-title { display:none }
+.drawer #fleet { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }
+.drawer .catalogue header { flex-direction:row }
+.drawer .hint { font-size:.83rem;margin:8px 0 16px }
+.drawer .ship { padding-bottom:10px }
+.drawer .ship canvas { margin-top:16px }
+.drawer .ship .level { top:8px;left:10px }
+.drawer .ship strong { font-size:15px }
+.drawer .ship[aria-current] { border-color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint) }
+.drawer .ship[aria-current]::after {
+  content:"내 배";position:absolute;right:9px;top:7px;background:var(--mint);color:#063e42;
+  font-size:11px;font-weight:700;border-radius:9px;padding:1px 7px
+}
+@media(max-height:510px){
+  .ship-detail { padding:8px 12px }
+  .ship-detail #detail { width:min(100%,42vh) }
+  #feature { font-size:13px;padding:5px 0 }
 }

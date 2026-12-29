@@ -1,0 +1,49 @@
+// Preserve berths when Discord changes channel order or reorders a voice roster.
+// Site 0 is the server island. A member in room -1 has no visible voice channel.
+function islandWorld(world, previous) {
+  const channels = new Map(world.channels.map(channel => [channel.id, channel]));
+  const rooms = Array(channels.size + 1).fill(null);
+  const indices = new Map();
+  function place(channel, index) {
+    indices.set(channel.id, index);
+    rooms[index] = {id:channel.id, name:channel.name, members:[]};
+    channels.delete(channel.id);
+  }
+  for (let i = 1; i < rooms.length; i++) {
+    const channel = channels.get(previous?.rooms[i]?.id);
+    if (channel) place(channel, i);
+  }
+  let empty = 1;
+  for (const channel of channels.values()) {
+    while (rooms[empty]) empty++;
+    place(channel, empty);
+  }
+  const byId = new Map();
+  for (const user of world.members) {
+    const room = indices.get(user.channel_id) ?? -1;
+    if (room === -1 && user.id !== world.self_id) continue;
+    const hours = Math.max(0, user.seconds) / 3600;
+    const member = {...user, hours, level:IslandModels.tier(hours) + 1, room, slot:-1};
+    byId.set(user.id, member);
+    if (room > 0) rooms[room].members.push(member);
+  }
+  const me = byId.get(world.self_id);
+  if (!me) throw new Error('Missing viewer');
+  for (const room of rooms.slice(1)) {
+    const used = new Set();
+    for (const member of room.members) {
+      const old = previous?.byId.get(member.id);
+      if (old?.channel_id === room.id && old.slot >= 0 && old.slot < Math.max(3,room.members.length)) {
+        member.slot = old.slot;
+        used.add(old.slot);
+      }
+    }
+    let next = 0;
+    for (const member of room.members) {
+      if (member.slot >= 0) continue;
+      while (used.has(next)) next++;
+      member.slot = next++;
+    }
+  }
+  return {rooms, indices, me, byId, guild:world.guild, serverHours:world.seconds / 3600};
+}

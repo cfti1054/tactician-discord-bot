@@ -1,4 +1,8 @@
 node_modules
 __pycache__
 static/discord-activity.js
+static/harbor.js
+harbor/*.blend*
+harbor/*.py
+harbor/shores.json
 .env*

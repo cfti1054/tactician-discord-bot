@@ -26,6 +26,7 @@ test('Discord SDK handshake, guild login and authentication', async () => {
     const {cmd, nonce, args} = message;
     calls.push(cmd);
     if (cmd === 'AUTHORIZE') {
+      assert.equal(args.prompt, 'none');
       assert.deepEqual(args.scope, ['identify']);
       if (approvalError) {
         reply({cmd, nonce, evt:'ERROR', data:approvalError});

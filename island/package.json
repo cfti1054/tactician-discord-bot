@@ -2,11 +2,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run build && node --test activity.test.mjs",
-    "build": "esbuild activity.js --bundle --minify --format=esm --target=es2022 --outfile=static/discord-activity.js"
+    "test": "npm run build && node --test *.test.mjs",
+    "build": "node build.mjs"
   },
   "dependencies": {
-    "@discord/embedded-app-sdk": "2.5.0"
+    "@discord/embedded-app-sdk": "2.5.0",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

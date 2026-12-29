@@ -20,6 +20,8 @@ data/scrim.json.corrupt-*
 # Discord Activity build
 island/node_modules/
 island/static/discord-activity.js
+island/static/harbor.js
+island/harbor/*.blend*
 
 # Python runtime
 __pycache__/

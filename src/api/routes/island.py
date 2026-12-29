@@ -121,6 +121,7 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
 
     return {
         "guild": guild.name,
+        "server_time_ms": int(now.timestamp() * 1000),
         "self_id": str(user_id),
         "seconds": server_seconds,
         "channels": channels,
