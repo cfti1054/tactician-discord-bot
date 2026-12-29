@@ -252,6 +252,42 @@ class IslandTest(unittest.TestCase):
             self.guild.voice_channels[0].permissions_for = lambda _: Obj(view_channel=False)
             self.assertEqual(client.get(WORLD, headers=self.headers).json()["members"], [me])
 
+    def test_temporary_voice_channels_follow_discord_across_polls(self):
+        """eTeBot의 방이 비어도 유지하고, 삭제 후 같은 이름으로 열리면 새 ID를 쓴다."""
+        app = web_app("http://bot", httpx.ASGITransport(app=self.api))
+        client = self.enterContext(TestClient(app))
+        self.guild.voice_channels.clear()
+
+        def check(room=None, occupied=False):
+            response = client.get(WORLD, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            world = response.json()
+            channels = [{"id": str(room.id), "name": room.name}] if room else []
+            self.assertEqual(world["channels"], channels)
+            ships = [(str(USER), None)]
+            if occupied:
+                ships.append((str(self.other.id), str(room.id)))
+            self.assertCountEqual([(m["id"], m["channel_id"]) for m in world["members"]], ships)
+
+        check()
+        room = channel(123456789012345678)
+        room.name = "게임방"
+        self.guild.voice_channels.append(room)
+        check(room)
+        room.members.extend([Obj(bot=True, display_name="eTeBot"), self.other])
+        check(room, occupied=True)
+        room.members.clear()
+        check(room)
+        self.guild.voice_channels.remove(room)
+        check()
+
+        reopened = channel(room.id + 1, self.other)
+        reopened.name = room.name
+        self.guild.voice_channels.append(reopened)
+        check(reopened, occupied=True)
+        reopened.permissions_for = lambda _: Obj(view_channel=False)
+        check()
+
     def test_voice_move_across_midnight_and_reload(self):
         tracker = self.tracker
         tracker.schedule_board_update = MagicMock()

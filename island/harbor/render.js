@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {waterReflection} from './reflection.js'
+import {channelLife} from './channel-life.js'
+import {reefGeometry, reefFootprints} from './reef-mesh.js'
 import parts from './parts.json'
 import port from './port.bin.gz'
 import sea from './ocean.gz'
@@ -27,8 +30,12 @@ function decode(bytes) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.BufferAttribute(position, 3))
     geo.setAttribute('pigment', new T.BufferAttribute(pigment, 4, true))
-    geo.setIndex(new T.BufferAttribute(new Uint16Array(bytes, at, indices), 1))
-    at += indices * 2
+    const Index = count > 65535 ? Uint32Array : Uint16Array
+    const offset = at % Index.BYTES_PER_ELEMENT
+    const next = at + indices * Index.BYTES_PER_ELEMENT
+    const array = offset ? new Index(bytes.slice(at, next)) : new Index(bytes, at, indices)
+    geo.setIndex(new T.BufferAttribute(array, 1))
+    at = next
     models[name] = geo
   }
   return models
@@ -41,9 +48,10 @@ export function loadModels() {
 
 const common=`
 uniform float tm,mood,sunrise;
-uniform sampler2D shades,grain;
+uniform highp sampler2DShadow shades;
+uniform sampler2D grain;
 uniform mat4 light;
-uniform vec3 beacon,cove;
+uniform vec3 beacon;
 varying vec3 pos;
 vec3 sky(vec3 d, vec3 r, vec3 n) {
   return mix(mix(d,r,min(1.,mood)),n,max(0.,mood-1.));
@@ -51,15 +59,15 @@ vec3 sky(vec3 d, vec3 r, vec3 n) {
 float shadow(vec3 p) {
   vec3 s=(light*vec4(p,1.)).xyz*.5+.5;
   if(any(lessThan(s,vec3(0.))) || any(greaterThan(s,vec3(1.))))return 1.;
-  vec2 uv=s.xy*2048.-.5,f=fract(uv);
-  vec2 origin=(floor(uv)+.5)/2048.;
-  vec4 z=vec4(texture2D(shades,origin).r,texture2D(shades,origin+vec2(1,0)/2048.).r,
-   texture2D(shades,origin+vec2(0,1)/2048.).r,texture2D(shades,origin+vec2(1,1)/2048.).r);
-  vec4 v=step(vec4(s.z-.00054),z);
-  return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);
+  vec3 ref=vec3(s.xy,s.z-.00022);
+  float amount=texture(shades,ref)*.32;
+  // Four rotated bilinear taps around the central comparison.
+  vec3 off=vec3(.00063,.00028,0.);
+  amount+=.17*(texture(shades,ref+off)+texture(shades,ref-off));
+  off=vec3(-off.y,off.x,0.);
+  return amount+.17*(texture(shades,ref+off)+texture(shades,ref-off));
 }
 float beam(vec3 p) {
-  if(cove.z>0.)return 0.;
   vec2 offset=p.xz-beacon.xz;
   float d=length(offset);
   return smoothstep(.967,.998,dot(offset/max(.01,d),vec2(cos(tm*.64),sin(tm*.64))))*(1.-smoothstep(1.,12.,d));
@@ -67,78 +75,130 @@ float beam(vec3 p) {
 `
 const landVert=`
 attribute vec4 pigment;
+#ifdef CHANNEL
+  varying vec2 harbour;
+#endif
 varying vec4 paint;
 varying vec3 pos;
-uniform float reflectPass;
 void main(){
   vec4 p=vec4(position,1.);
+  #ifdef CHANNEL
+    // Only the end-of-pier lens should be bright in full daylight.
+    harbour=vec2(instanceColor.r,step(2.9,position.z)*step(.96,pigment.a));
+  #endif
   #ifdef USE_INSTANCING
     p=instanceMatrix*p;
   #endif
   p=modelMatrix*p;
   pos=p.xyz; paint=pigment;
-  p.y*=reflectPass;
   gl_Position=projectionMatrix*viewMatrix*p;
 }`
 const landFrag=common+`
+#ifdef CHANNEL
+  varying vec2 harbour;
+#endif
 varying vec4 paint;
-uniform float reflectPass;
 void main(){
   if(pos.y<-.008) discard;
   vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
-  if(reflectPass<0.)N*=-1.;
+  // A continuous, world-anchored plaster, grass and slate grain. Mipmapped
+  // noise preserves the relief in close-up without scintillation on the map.
+  vec2 stoneUV=vec2(pos.x+.39*pos.z,pos.y+.63*pos.z-.11*pos.x);
+  vec4 moss=texture2D(grain,stoneUV*.132);
+  vec4 mineral=texture2D(grain,vec2(stoneUV.y,stoneUV.x)*.83);
+  float plant=smoothstep(.018,.092,paint.g-max(paint.r*.82,paint.b));
+  float weather=(moss.r-.5)*.34+(moss.g-.5)*.21+(mineral.b-.5)*.30;
+  vec3 V=normalize(vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]));
+  vec3 L=normalize(vec3(-.83,1.,.48));
+  float sun=shadow(pos+.024*N);
   float up=N.y*.5+.5;
-  float diffuse=max(dot(N,normalize(vec3(-.54,1.,.39))),0.);
-  float ao=shadow(pos+.013*N);
-  vec3 bounce=sky(vec3(.50,.61,.727),vec3(.58,.47,.57),vec3(.27,.39,.62));
-  vec3 direct=sky(vec3(.639,.531,.381),vec3(.938,.49,.203),vec3(.13,.21,.36));
-  vec3 lightColor=bounce*(.78+.34*up)+direct*diffuse*ao;
-  lightColor+=vec3(.013,.122,.126)*max(0.,1.-pos.y*.38)*(1.-up);
-  lightColor+=vec3(.072,.035,.009)*(1.-up);
-  vec3 color=paint.rgb*lightColor;
-  color*=.77+.23*smoothstep(-.025,.45,pos.y);
+  float heightMask=smoothstep(.02,.64,pos.y);
+  vec3 base=paint.rgb*(1.+weather*(.73+.67*plant));
+  vec3 jitter=vec3(mineral.rg,moss.b)-.5;
+  N=normalize(N+jitter*(.21+.38*plant));
+  float d=max(dot(L,N),0.);
+  float edge=pow(1.-clamp(dot(V,N),0.,1.),3.);
+  float sheen=pow(max(dot(N,normalize(V+L)),0.),26.);
+  vec3 ambience=sky(vec3(.39,.545,.72),vec3(.575,.402,.535),vec3(.205,.305,.52));
+  vec3 glow=sky(vec3(1.,.86,.61),vec3(1.25,.648,.226),vec3(.16,.30,.46));
+  vec3 bounced=ambience*mix(.69,1.11,up);
+  bounced+=vec3(.112,.084,.049)*(1.-up)+vec3(.005,.134,.15)*(1.-heightMask);
+  vec3 color=base*sqrt(bounced*bounced+glow*glow*(d*sun));
+  color+=vec3(.23,.27,.15)*plant*sun*(.3+edge)*max(paint.g-.17,0.);
+  color+=glow*(sheen*.078+edge*.044)*sun;
+  color*=mix(.75,1.,heightMask);
   float lights=smoothstep(.47,1.95,mood);
-  color+=vec3(.33,.206,.084)*lights*beam(pos);
-  color=mix(color,vec3(1.,.878,.456),paint.a*lights);
-  #ifdef CASCADE
-    float flow=texture2D(grain,vec2(pos.x*.63,(pos.z-pos.y)*.15-tm*.38)).g;
-    color=mix(color,paint.rgb*(.78+.44*flow),.63);
+  #ifdef CHANNEL
+    lights*=harbour.x;
+  #else
+    color+=vec3(.34,.197,.078)*lights*beam(pos);
   #endif
+  vec3 glass=mix(vec3(.67,.83,.93),vec3(1.,.97,.75),smoothstep(.32,.82,moss.r));
+  // A constant alpha of 1 identifies a light source. Other values store its
+  // baked falloff on neighbouring walls, roof overhangs and ground.
+  float pane=step(.96,paint.a);
+  color+=lights*paint.a*vec3(.56,.267,.076)*(.51+base);
+  color=mix(color,mix(color*glass,vec3(1.,.705+.156*moss.r,.24+.194*moss.g),lights),pane);
+  #ifdef CHANNEL
+    vec3 lens=mix(vec3(.148,.215,.235),vec3(1.3,1.03,.48),min(1.,harbour.x*1.56));
+    color=mix(color,lens,harbour.y);
+  #endif
+  #ifdef CASCADE
+    float flow=pos.z-pos.y;
+    vec4 stream=texture2D(grain,vec2(pos.x*.84,flow*.085-tm*.206));
+    vec4 ripples=texture2D(grain,vec2(pos.x*.27+.036*stream.g,flow*.244-tm*.33));
+    float streak=smoothstep(.47,.78,stream.g+.41*(ripples.r-.5));
+    float pool=smoothstep(.46,.86,paint.r);
+    color=mix(color,sky(vec3(.235,.821,.849),vec3(.238,.609,.665),vec3(.025,.384,.535)),.35);
+    color+=sky(vec3(.049,.093,.142),vec3(.117,.126,.126),vec3(.01,.075,.134))*ripples.b;
+    color=mix(color,sky(vec3(.913,1.,.977),vec3(1.,.877,.747),vec3(.52,.79,.98)),clamp(.47*pool+.69*streak,0.,1.));
+  #endif
+  // Film-like shoulder for white walls; keep a cool tint in deep shadows.
+  color=vec3(.027,.049,.071)+color*1.08;
+  color=(color*(1.15+.43*color))/(1.17+.74*color*color);
   gl_FragColor=vec4(color,1.);
 }`
 const seaFrag=common+`
 uniform sampler2D shore,mirror;
+uniform vec3 highlight;
 uniform vec2 resolution;
-uniform float reflected;
-uniform float shoreWidth;
+uniform float mirrorZoom;
+uniform vec2 shoreWidth;
 void main(){
   vec2 p=pos.xz,uv=gl_FragCoord.xy/resolution;
   float t=tm*.032;
   vec4 swell=texture2D(grain,p*.034+vec2(.15,-.35)*t);
   vec4 wave=texture2D(grain,p*vec2(.084,.212)+vec2(-.35,.64)*t+.018*swell.gb);
   vec4 small=texture2D(grain,p*vec2(.166,.423)+vec2(-.1,-1.16)*t+.024*wave.rg);
-  float d=texture2D(shore,(p-cove.xy)/shoreWidth+.5).r*11.59-1.2;
+  vec2 coast=vec2(texture2D(shore,p/shoreWidth.x+.5).r,
+                  texture2D(shore,p/shoreWidth.y+.5).g)*11.59-1.2;
+  float d=min(coast.x,coast.y);
+  // Reefs drop steeply into deep water. Leave the pale lagoon colour
+  // for sandy bays instead of putting a bright halo around every rock.
+  float shelf=(1.-smoothstep(.35,4.7,coast.y)) * smoothstep(.0,1.6,coast.x-coast.y);
   d+=.112*(wave.g+small.b-1.)+.26*(swell.r-.5);
-  float outside=cove.z*smoothstep(4.1,5.8,length(p-cove.xy));
-  d=mix(d,11.,outside);
   float shoal=1.-smoothstep(-.8,4.9,d+.98*(swell.g-.47));
-  float beach=1.-smoothstep(-.34,1.34,d);
+  float beach=(1.-smoothstep(-.34,1.34,d))*(1.-.67*shelf);
+  shoal*=1.-.49*shelf;
   float ray=smoothstep(.32,1.,uv.y);
-  vec3 deep=sky(vec3(.022,.304,.53),vec3(.101,.255,.426),vec3(.024,.071,.18));
-  vec3 mid=sky(vec3(.017,.641,.786),vec3(.125,.522,.602),vec3(.042,.219,.361));
-  vec3 clear=sky(vec3(.273,.919,.829),vec3(.41,.819,.75),vec3(.083,.434,.464));
+  vec3 deep=sky(vec3(.018,.232,.405),vec3(.101,.255,.426),vec3(.024,.071,.18));
+  vec3 mid=sky(vec3(.022,.594,.682),vec3(.125,.522,.602),vec3(.042,.219,.361));
+  vec3 clear=sky(vec3(.394,.907,.818),vec3(.41,.819,.75),vec3(.083,.434,.464));
   vec3 col=mix(deep,mid,clamp(.08+.26*swell.r+.18*ray+.62*shoal,0.,1.));
   col=mix(col,clear,.86*beach+.28*shoal);
   col*=.815+.199*swell.g+.11*wave.r+.075*small.r;
-  float sun=mix(shadow(pos),1.,outside);
+  float sun=shadow(pos);
   float lightLine=exp(-pow(abs(uv.x-mix(.68,.27,sunrise)+.16*(wave.r-.5))*5.,2.))*ray;
   float caustic=small.a*wave.a+wave.a*.25;
   col+=vec3(.23,.23,.116)*caustic*shoal;
-  col+=sky(vec3(.096,.168,.193),vec3(.57,.25,.11),vec3(.046,.14,.24))*ray;
+  col+=sky(vec3(.124,.195,.246),vec3(.57,.25,.11),vec3(.046,.14,.24))*ray;
   col+=sky(vec3(.17,.21,.159),vec3(.49,.29,.059),vec3(.078,.177,.289))*lightLine;
-  vec2 distortion=vec2(wave.b-.5,small.g+wave.r-1.)*.057;
-  vec4 ref=texture2D(mirror,uv+distortion);
-  col=mix(col,ref.rgb,ref.a*reflected*.41);
+  vec2 distortion=vec2(wave.b-.5,small.g+wave.r-1.)*vec2(.029,.049);
+  // The reflection camera looks up from below the sea. Its extra margin
+  // gives ripples real pixels to sample even at the edges of the viewport.
+  vec2 mirrorUV=(uv+distortion-.5)*vec2(mirrorZoom,-mirrorZoom)+.5;
+  vec4 ref=texture2D(mirror,mirrorUV);
+  col=mix(col,ref.rgb,ref.a*.49);
   col*=.765+.235*sun;
   col+=vec3(.59,.39,.16)*beam(pos)*smoothstep(.68,1.78,mood);
   float flash=smoothstep(.718,.818,.51*wave.g+.38*small.b+.11*swell.b+.085*lightLine);
@@ -147,28 +207,47 @@ void main(){
   float rim=1.-smoothstep(.048,.174,abs(wash-.058));
   float curls=1.-smoothstep(.01,.12,abs(wash-.57-.16*sin(tm*1.92+p.x*.9+p.y*.8)));
   float foam=clamp(rim*(.47+.74*small.r)+curls*max(0.,wave.g-.37)+.46*caustic*beach,0.,1.);
+  float lace=texture2D(grain,p*.229+vec2(.27,-.71)*t+.042*wave.rg).g;
+  float breaker=abs(d-.42+.38*sin(tm*1.3+p.y*.67+swell.g*5.)-.26*wave.g);
+  foam+=.36*(1.-smoothstep(.08,.31,breaker))*smoothstep(.36,.74,lace+.078*wave.a);
+  foam=clamp(foam,0.,1.);
   col=mix(col,sky(vec3(.895,1.,.983),vec3(.97,.899,.74),vec3(.311,.651,.756)),foam);
+  // Use the actual signed coast distance, so the light follows every inlet.
+  if(highlight.z>0. && distance(p,highlight.xy)<4.72){
+    float reach=.23+highlight.z*1.28;
+    float halo=(1.-smoothstep(.05,reach,d))*smoothstep(-.24,.07,d);
+    float line=1.-smoothstep(.024,.178,abs(d-.24));
+    float swellLight=.86+.14*sin(2.4*tm+wave.r*2.);
+    col+=highlight.z*swellLight*(halo*vec3(.12,.368,.306)+line*vec3(.32,.38,.27));
+  }
   gl_FragColor=vec4(col,1.);
 }`
 function mapTexture(data, size, format = T.RedFormat) {
   const tex = new T.DataTexture(data, size, size, format)
   tex.magFilter = tex.minFilter = T.LinearFilter
-  if (format === T.RGBAFormat) tex.wrapS = tex.wrapT = T.RepeatWrapping
+  if (format === T.RGBAFormat) {
+    tex.wrapS = tex.wrapT = T.RepeatWrapping
+    tex.generateMipmaps = true
+    tex.minFilter = T.LinearMipmapLinearFilter
+  }
   tex.needsUpdate = true
   return tex
 }
 
-// Combine signed distance tiles with min(), so neighboring beaches merge without
-// seams. Only runs on a layout change. Cap the map at 4 MiB even in busy guilds.
-function shorelineMap(sites, tiles, previous) {
+// The beach and reef layers use different world scales in the same 4 MiB
+// texture. Extending the horizon must not downsample the island coastlines.
+function shorelineMap(sites, reefs, tiles, previous) {
   let radius = 24
   for (const {x, z} of sites) radius = Math.max(radius, Math.abs(x) + 9, Math.abs(z) + 9)
-  const width = 2 * Math.ceil(radius)
-  const size = Math.min(2048, width * 16)
+  let reach = radius
+  for (const {x, z, r} of reefs) reach = Math.max(reach, Math.max(Math.abs(x), Math.abs(z)) + r + 4)
+  const reefWidth = 2 * Math.ceil(reach)
+  const size = Math.min(1448, reefWidth * 16)
+  const width = Math.max(size / 16, 2 * Math.ceil(radius))
   const step = 16 * width / size
   if (previous?.image.width !== size) {
     previous?.dispose()
-    previous = mapTexture(new Uint8Array(size * size), size)
+    previous = mapTexture(new Uint8Array(2 * size * size), size, T.RGFormat)
   }
   const pixels = previous.image.data
   pixels.fill(255)
@@ -182,12 +261,28 @@ function shorelineMap(sites, tiles, previous) {
       const row = Math.floor((j + .5) * step) * n
       for (let i = 0; i < length; i++) {
         const sample = data[row + Math.floor((i + .5) * step)]
-        pixels[dest+i] = Math.min(pixels[dest+i], sample)
+        const index = (dest+i)*2
+        pixels[index] = Math.min(pixels[index], sample)
+      }
+    }
+  }
+  // Write a narrow shelf around each individual boulder. The same wave
+  // shader that breaks along island beaches now also foams on the rocks.
+  const density = size/reefWidth
+  for (const {x,z,r} of reefFootprints(reefs)) {
+    const cx = size/2+x*density-.5, cz = size/2+z*density-.5
+    const reach = (r+3.4)*density
+    for (let j=Math.ceil(cz-reach); j<=cz+reach; j++) {
+      for (let i=Math.ceil(cx-reach); i<=cx+reach; i++) {
+        const distance = Math.sqrt((i-cx)**2+(j-cz)**2)/density-r
+        const shelf = Math.max(0,Math.round(22*(1.2+distance*(1.95+Math.max(0,distance)*.5))))
+        const index = 2*(j*size+i)+1
+        if (shelf<pixels[index]) pixels[index]=shelf
       }
     }
   }
   previous.needsUpdate = true
-  return {texture: previous, width}
+  return {texture: previous, width: new T.Vector2(width, reefWidth)}
 }
 
 const seaVertex = `
@@ -204,7 +299,10 @@ export async function makeRenderer(canvas) {
   const scene = new T.Scene(), camera = new T.OrthographicCamera()
   const lights = new T.OrthographicCamera()
   const depth = new T.WebGLRenderTarget(2048, 2048, {depthTexture: new T.DepthTexture(2048, 2048)})
-  const mirror = new T.WebGLRenderTarget(640, 448)
+  depth.depthTexture.compareFunction = T.LessEqualCompare
+  depth.depthTexture.magFilter = depth.depthTexture.minFilter = T.LinearFilter
+  const mirror = waterReflection()
+  camera.layers.enable(1)
   let offset = 0
   const tiles = [576, 288, 288, 288, 288].map(n => {
     const tex = mapTexture(new Uint8Array(terrain, offset, n*n), n)
@@ -212,10 +310,11 @@ export async function makeRenderer(canvas) {
     return tex
   })
   const params = {
-    cove: new T.Vector3(), tm: 0, mood: 0, sunrise: 0,
+    tm: 0, mood: 0, sunrise: 0,
+    highlight: new T.Vector3(), detail:1,
     shades: depth.depthTexture, mirror: mirror.texture,
-    resolution: new T.Vector2(), beacon: new T.Vector3(...lamp), reflected: 0, reflectPass: 1,
-    light: new T.Matrix4(), shore: tiles[0], shoreWidth: 36,
+    resolution: new T.Vector2(), beacon: new T.Vector3(...lamp), mirrorZoom: mirror.zoom,
+    light: new T.Matrix4(), shore: tiles[0], shoreWidth: new T.Vector2(36,36),
     grain: mapTexture(new Uint8Array(terrain, offset), 256, T.RGBAFormat)
   }
   const uniforms = Object.fromEntries(Object.entries(params).map(([k, value]) => [k, {value}]))
@@ -223,6 +322,8 @@ export async function makeRenderer(canvas) {
     return new T.ShaderMaterial({vertexShader, fragmentShader, uniforms, side: T.DoubleSide, defines})
   }
   const pigment = shader(landVert, landFrag)
+  const channel = shader(landVert, landFrag, {CHANNEL:1})
+  const life = channelLife(uniforms)
   const home = new T.Group(), coves = new T.Group()
   const rotor = new T.Mesh(models.Rotor, pigment)
   rotor.position.set(4.765, 4.6, -.325)
@@ -230,8 +331,10 @@ export async function makeRenderer(canvas) {
   rotor.rotation.y = -.11
   home.add(new T.Mesh(models.Port, pigment), rotor,
     new T.Mesh(models.Falls, shader(landVert, landFrag, {CASCADE: 1})))
-  const closeUp = new T.Mesh(models.Cove0, pigment)
+  const rocks = new T.Mesh(new T.BufferGeometry(), pigment)
   const ocean = new T.Mesh(new T.PlaneGeometry(8192, 8192), shader(seaVertex, seaFrag))
+  ocean.layers.set(1)
+  life.mesh.layers.set(1)
   ocean.frustumCulled = false
   ocean.renderOrder = 3
   const shadow = new T.ShaderMaterial({
@@ -243,7 +346,7 @@ export async function makeRenderer(canvas) {
     transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
   })
   const ships = new T.Group(), plane = new T.PlaneGeometry(3.59, 1.64)
-  scene.add(home, coves, closeUp, ocean, ships)
+  scene.add(home, coves, rocks, ocean, ships, life.mesh)
   // Each player owns a transform. Only the shared batches enter the scene:
   // one draw for each occupied level and one for all contact shadows.
   const fleet = new Map(), batches = new Map()
@@ -266,6 +369,7 @@ export async function makeRenderer(canvas) {
       }
       const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(fleet.size)))
       batch = new T.InstancedMesh(geometry, object.material, capacity)
+      if (object.material === shadow) batch.layers.set(1)
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
       batch.frustumCulled = false
       batch.count = 0
@@ -288,49 +392,87 @@ export async function makeRenderer(canvas) {
     }
   }
 
-  let sites = [], shore, previousKey = '', lastMove = 0
+  let sites = [], lastReefs, shore, wreck, islandRadius, nearWreck = false
   const depthOnly = new T.MeshBasicMaterial({side: T.DoubleSide})
-  function bakeShadows(radius) {
+  // Reuse the shadow map for the wreck close-up, without reducing the
+  // resolution over the harbour or baking again as the camera orbits.
+  function bakeShadows() {
+    const radius = nearWreck ? 12 : islandRadius
+    const centre = nearWreck ? new T.Vector3(wreck.x,0,wreck.z) : new T.Vector3()
     lights.top = lights.right = radius
     lights.bottom = lights.left = -radius
     lights.near = 1
     lights.far = 2 * radius + 60
-    lights.position.set(-27, 50, 19.5).setLength(radius + 35)
-    lights.lookAt(0, 0, 0)
+    lights.position.set(-41.5, 50, 24).setLength(radius + 35).add(centre)
+    lights.lookAt(centre)
     lights.updateProjectionMatrix()
     lights.updateMatrixWorld()
     params.light.multiplyMatrices(lights.projectionMatrix, lights.matrixWorldInverse)
-    home.visible = coves.visible = true
-    closeUp.visible = ocean.visible = ships.visible = false
+    ships.visible = false
     scene.overrideMaterial = depthOnly
     gfx.setRenderTarget(depth)
     gfx.render(scene, lights)
     gfx.setRenderTarget(null)
     scene.overrideMaterial = null
-    ocean.visible = ships.visible = true
+    ships.visible = true
   }
-  function layout(next) {
-    if (next.length === sites.length && next.every(({x, z, theme}, i) =>
-      x === sites[i].x && z === sites[i].z && theme === sites[i].theme)) return
+  // Occupancy updates touch only the instance colours and effect buffers.
+  // Topology changes also need new coastline and shadow maps.
+  function occupancy(next) {
+    const ink = new T.Color()
+    for(let i=1;i<sites.length;i++){
+      const site=sites[i], count=next[i].count || 0
+      if(site.count===count)continue
+      site.count=count
+      site.power=count ? Math.min(1,.61+.13*Math.log2(count)) : 0
+      site.batch.setColorAt(site.slot,ink.setRGB(site.power,0,0))
+      site.batch.instanceColor.needsUpdate=true
+    }
+    life.populate(sites)
+  }
+  const noReefs = []
+  function layout(next, reefs = noReefs) {
+    // New rosters and upgraded ships can change reflections without moving
+    // the camera or changing the number of people on any island.
+    mirror.invalidate()
+    if (lastReefs === reefs && next.length === sites.length && next.every(({x, z, theme}, i) =>
+      x === sites[i].x && z === sites[i].z && theme === sites[i].theme)) {
+      if(next.some((s,i)=>i && sites[i].count!==(s.count||0)))occupancy(next)
+      return
+    }
     sites = next.map(({x, z, theme}) => ({x, z, theme}))
-    shore = shorelineMap(sites, tiles, shore?.texture)
-    previousKey = ''
+    if (lastReefs !== reefs) {
+      rocks.geometry.dispose()
+      rocks.geometry = reefGeometry(reefs)
+      rocks.visible = reefs.length > 0
+      lastReefs = reefs
+    }
+    shore = shorelineMap(sites, reefs, tiles, shore?.texture)
+    uniforms.shore.value = shore.texture
+    uniforms.shoreWidth.value = shore.width
     // One instanced draw per island theme, even for servers with many channels.
     for (const child of coves.children) child.dispose()
     coves.clear()
     let radius = 25
+    for (const {x,z,r,distant} of reefs) if (!distant) radius = Math.max(radius, Math.hypot(x,z)+r)
     const matrix = new T.Matrix4()
     for (let theme = 0; theme < 4; theme++) {
       const group = sites.filter(s => s.theme === theme)
       if (!group.length) continue
-      const batch = new T.InstancedMesh(models['Cove'+theme], pigment, group.length)
+      const batch = new T.InstancedMesh(models['Cove'+theme], channel, group.length)
       group.forEach(({x, z}, i) => {
+        group[i].batch=batch
+        group[i].slot=i
         batch.setMatrixAt(i, matrix.makeTranslation(x, 0, z))
         radius = Math.max(radius, Math.hypot(x, z) + 6)
       })
       coves.add(batch)
     }
-    bakeShadows(radius)
+    islandRadius = radius
+    wreck = reefs.find(reef=>reef.wreck)
+    nearWreck = false
+    bakeShadows()
+    occupancy(next)
   }
 
   let w = 1, h = 1
@@ -339,7 +481,7 @@ export async function makeRenderer(canvas) {
     h = height
     gfx.setSize(Math.round(w * ratio), Math.round(h * ratio), false)
     params.resolution.set(canvas.width, canvas.height)
-    previousKey = ''
+    mirror.invalidate()
   }
   function pose(c) {
     camera.top = c.span / 2
@@ -361,21 +503,16 @@ export async function makeRenderer(canvas) {
       h*.5 - (x*a[1]+y*a[5]+z*a[9]+a[13])*scale]
   }
 
-  function draw(t, c, mood, morning, low, focus = -1) {
-    const target = focus > 0 && c.span < 19 ? sites[focus] : null
-    home.visible = coves.visible = !target
-    closeUp.visible = !!target
-    if (target) {
-      closeUp.geometry = models['Cove'+target.theme]
-      closeUp.position.set(target.x, 0, target.z)
-      params.cove.set(target.x, target.z, 1)
-      uniforms.shore.value = tiles[target.theme + 1]
-      uniforms.shoreWidth.value = 18
-    } else {
-      params.cove.set(0, 0, 0)
-      uniforms.shore.value = shore.texture
-      uniforms.shoreWidth.value = shore.width
+  function draw(t, c, mood, morning, low, hover = -1, amount = 0) {
+    const atWreck = !!wreck && Math.hypot(c.x-wreck.x,c.z-wreck.z)<8
+    if (atWreck !== nearWreck) {
+      nearWreck = atWreck
+      bakeShadows()
+      mirror.invalidate()
     }
+    const lit = hover>0 ? sites[hover] : null
+    params.highlight.set(lit?.x||0,lit?.z||0,lit?amount:0)
+    uniforms.detail.value=Math.min(1,Math.max(0,(h/c.span-4)/9))
     uniforms.tm.value = t
     uniforms.mood.value = mood
     uniforms.sunrise.value = morning
@@ -383,25 +520,7 @@ export async function makeRenderer(canvas) {
     pose(c)
     updateFleet()
 
-    // Reuse planar reflections while stationary, hiding them while the camera moves.
-    const key = [c.x, c.y, c.z, c.pitch, c.yaw, c.span, mood, focus].map(n => n.toFixed(3)).join()
-    if (previousKey !== key) {
-      previousKey = key
-      lastMove = t
-      uniforms.reflected.value = 0
-    }
-    if (!low && t-lastMove > .18 && !uniforms.reflected.value) {
-      uniforms.reflectPass.value = -1
-      ocean.visible = ships.visible = false
-      gfx.setRenderTarget(mirror)
-      gfx.render(scene, camera)
-      gfx.setRenderTarget(null)
-      ocean.visible = ships.visible = true
-      uniforms.reflectPass.value = 1
-      uniforms.reflected.value = .01
-    }
-    if (uniforms.reflected.value)
-      uniforms.reflected.value = low ? 0 : Math.min(1, uniforms.reflected.value + .088)
+    mirror.render(gfx, scene, camera, t, mood, low)
     gfx.render(scene, camera)
   }
 

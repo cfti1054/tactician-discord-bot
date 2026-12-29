@@ -17,6 +17,9 @@ class Mesh:
     ico={}
     def __init__(self):
         self.polys=[]
+        self.groups={0:'Terrain'}
+    def section(self,name):
+        self.groups[len(self.polys)]=name
     def face(self,pts,c):
         self.polys.append((list(pts),c))
     def merge(self,model,p,s=1,a=0):

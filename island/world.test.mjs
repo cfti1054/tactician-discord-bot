@@ -37,6 +37,53 @@ test('live updates preserve channel sites, permanent IDs and occupied slots acro
   assert.notEqual(changed.me.slot, changed.byId.get('3').slot);
 });
 
+test('a temporary island follows channel creation and deletion, even while empty', () => {
+  const initial = sync(world([], [user('1',null)]));
+  const created = sync(world(['temp'], [user('1',null)]), initial);
+  assert.equal(created.rooms.length, 2);
+  assert.equal(created.rooms[1].members.length, 0);
+  const occupied = sync(world(['temp'], [user('1','temp'),user('2','temp')]), created);
+  assert.equal(occupied.rooms[1].members.length, 2);
+  const vacant = sync(world(['temp'], [user('1',null)]), occupied);
+  assert.equal(vacant.indices.get('temp'), 1);
+  assert.equal(vacant.rooms[1].members.length, 0);
+  assert.equal(vacant.me.slot, -1);
+  const deleted = sync(world([], [user('1',null)]), vacant);
+  assert.equal(deleted.rooms.length, 1);
+  assert.equal(deleted.indices.size, 0);
+  assert.equal(deleted.byId.has('2'), false);
+});
+
+test('a same-name channel recreated between polls gets a fresh identity and berths', () => {
+  const before = '123456789012345670', after = '123456789012345671';
+  const snapshot = (id, members) => ({
+    ...world([],members),
+    channels:[channel('stable'), {id,name:'게임방'}],
+  });
+  const first = sync(snapshot(before, [user('2',before),user('1',before)]));
+  assert.equal(first.me.slot, 1);
+  const next = sync(snapshot(after, [user('1',after),user('2',before)]), first);
+  assert.equal(next.indices.size, 2);
+  assert.equal(next.indices.get('stable'), first.indices.get('stable'));
+  assert.equal(next.indices.has(before), false);
+  assert.equal(next.rooms[next.me.room].id, after);
+  assert.equal(next.me.slot, 0);
+  assert.equal(next.byId.has('2'), false);
+});
+
+test('surviving sites retain their theme when temporary channels close or change names', () => {
+  const first = sync(world(['a','b','c','d'], [user('1','d')]));
+  const smaller = world(['b','d'], [user('1','d')]);
+  smaller.channels[1].name = '새 이름';
+  const next = sync(smaller, first);
+  assert.equal(next.rooms[next.me.room].name, '새 이름');
+  for (const id of ['b','d']) {
+    assert.equal(next.rooms[next.indices.get(id)].theme, first.rooms[first.indices.get(id)].theme);
+  }
+  const expanded = sync(world(['x','b','d','y'],[user('1','d')]),next);
+  assert.equal(new Set(expanded.rooms.slice(1).map(room=>room.theme)).size,4);
+});
+
 test('web build decodes all Blender islands, moving parts and ten ship levels', async () => {
   const {loadModels} = await import('./static/harbor.js');
   const models = await loadModels();
@@ -48,7 +95,20 @@ test('web build decodes all Blender islands, moving parts and ten ship levels', 
     const count = mesh.getAttribute('position').count;
     assert.ok(count > 0);
     assert.equal(mesh.getAttribute('pigment').count, count);
+    assert.ok(mesh.index.array instanceof (count > 65535 ? Uint32Array : Uint16Array), name);
     assert.equal(mesh.index.count % 3, 0);
     assert.ok(mesh.index.array.every(i => i < count));
+    if (name.startsWith('Cove')) {
+      const position = mesh.getAttribute('position'), paint = mesh.getAttribute('pigment');
+      assert.ok(paint.array.some((v,i) => i%4===3 && v===255 && position.getZ(i>>2)>2.9),
+        name + ' has a signal lantern at the pier');
+    }
   }
+  // Make sure indices beyond the 16-bit limit survive the trip through the web bundle.
+  assert.ok(models.Port.index.array.some(i => i > 65535));
+  const rgba = models.Port.getAttribute('pigment').array;
+  const illumination = rgba.filter((_,i) => i % 4 === 3);
+  assert.ok(illumination.includes(255), 'emitting panes');
+  assert.ok(illumination.some(v => v > 0 && v < 255), 'baked light on nearby surfaces');
+  assert.ok(illumination.every(v => v === 255 || v <= 224), 'separate glass and falloff ranges');
 });

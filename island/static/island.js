@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const {levels,ranks}=IslandModels;
-const {sitesFor,berth,passage}=IslandNavigation;
+const {sitesFor,reefsFor,berth,passage}=IslandNavigation;
 const {sin,cos,abs,PI,hypot,exp}=Math;
 const tau=PI*2, clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const root=document.getElementById('mjb-islands');
@@ -15,19 +15,24 @@ let renderer,state,sites=[],portrait,serverOffsetMs=0,raf,stopped=false;
 let w=0,h=0,scale=1,quality=0,ratio=1,auto=1.23,frameCount=0,fpsStart=0,slow=0;
 let focus=-1,follow=null,hover=-1,hoverShip=null,preview=-1,targets=[],avoid=[];
 let yaw=0,pitch=.65,zoom=1,t=0,last=0,mood=0;
-const cam={x:0,y:1.08,z:0,span:24.55,pitch,yaw};
-const fleet=new Map(),stretch=new Map();
-const tags=['#da5c32','#aa4281','#198975','#346cc2'];
+const clampZoom=value=>clamp(value,.45,2.2);
+const WRECK=-2;
+let wreck;
+const cam={x:0,y:1.5,z:0,span:24.55,pitch,yaw};
+const fleet=new Map();
+let litRoom=-1,lightProgress=0;
 const project=(...v)=>renderer.project(...v);
 
 function overview(){
   focus=hover=preview=-1;
   follow=hoverShip=null;
+  litRoom=-1;lightProgress=0;
   pitch=.65;yaw=0;zoom=1;
 }
 function select(room,user=null){
   overview();
   focus=room;
+  if(room===WRECK){pitch=.38;yaw=.13}
   if(user && room>0){
     follow=user;
     pitch=.38;yaw=.14;
@@ -76,7 +81,8 @@ function display(){
   ui('meter').setAttribute('aria-valuenow',pct);
   ui('meter').firstElementChild.style.width=pct+'%';
   const stage=state.serverHours>=3000?'해양 왕국':state.serverHours>=1000?'무역 도시':'항구 마을';
-  ui('news').textContent=focus===0?'본섬 · '+stage+' · '+format(state.serverHours):
+  ui('news').textContent=focus===WRECK?'외해의 난파선 · 바다를 눌러 복귀':
+    focus===0?'본섬 · '+stage+' · '+format(state.serverHours):
     port&&!follow?port.name+' · '+port.members.length+'명 정박 중':
     room?room.name+'에 정박 중'+(m.muted?' · 음소거':'')+(m.stream?' · 방송 중':''):
     '음성 채널에 접속하면 내 배가 나타나요.';
@@ -101,8 +107,8 @@ for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','sett
 }
 ui('me').onclick=()=>select(state.me.room,state.me.id);
 ui('map').onclick=()=>select(-1);
-ui('in').onclick=()=>zoom=clamp(zoom*1.24,.71,2.2);
-ui('out').onclick=()=>zoom=clamp(zoom/1.24,.71,2.2);
+ui('in').onclick=()=>zoom=clampZoom(zoom*1.24);
+ui('out').onclick=()=>zoom=clampZoom(zoom/1.24);
 if(document.fullscreenEnabled){
   const toggle=ui('full');
   toggle.hidden=false;
@@ -148,10 +154,18 @@ const panelObserver=new ResizeObserver(()=>{
 });
 panels.forEach(el=>panelObserver.observe(el));
 
+function populate(){
+  for(let i=1;i<sites.length;i++){
+    sites[i].theme=state.rooms[i].theme;
+    sites[i].count=state.rooms[i].members.length;
+  }
+  renderer.layout(sites,reefsFor(sites));
+}
 function layout(){
   portrait=w/h<.86;
   sites=sitesFor(state.rooms.length-1,portrait);
-  renderer.layout(sites);
+  wreck=reefsFor(sites).find(reef=>reef.wreck);
+  populate();
   for(const ship of fleet.values())ship.trip=null;
   targets=[];
 }
@@ -170,7 +184,20 @@ function syncWorld(world){
   const prev=state, next=islandWorld(world,prev);
   if(Number.isFinite(world.server_time_ms))serverOffsetMs=world.server_time_ms-Date.now();
   state=next;
-  if(sites.length!==state.rooms.length)layout();
+  // Temporary channels can be replaced between two snapshots, even with
+  // the same name and the same channel count. Never transfer a selection.
+  const changed=!prev||prev.rooms.length!==state.rooms.length||
+    state.rooms.some((room,i)=>i>0&&prev.rooms[i]?.id!==room.id);
+  if(changed){
+    hover=preview=litRoom=-1;hoverShip=null;lightProgress=0;
+    canvas.style.cursor='grab';
+    layout();
+  }else{
+    populate();
+    if(hoverShip && state.byId.get(hoverShip)?.room!==hover){
+      hover=-1;hoverShip=null;
+    }
+  }
   const oldRoom=prev?.rooms[focus]?.id;
   if(follow){
     const m=state.byId.get(follow);
@@ -179,7 +206,6 @@ function syncWorld(world){
     if(!state.indices.has(oldRoom))overview();
     else focus=state.indices.get(oldRoom);
   }
-  for(const id of stretch.keys())if(!state.indices.has(id))stretch.delete(id);
   for(const [id,ship] of fleet){
     if(!(state.byId.get(id)?.room>0)){
       renderer.removeVessel(ship);
@@ -216,7 +242,7 @@ function syncWorld(world){
 function moveShips(dt){
   let i=0;
   for(const o of fleet.values()){
-    const {room,level}=o.user;
+    const {level}=o.user;
     let [x,z,angle]=o.berth;
     if(o.trip){
       const {path,begin,duration}=o.trip,f=clamp((t-begin)/duration);
@@ -235,7 +261,6 @@ function moveShips(dt){
     o.mesh.rotation.x=bob;o.mesh.rotation.z=bob*.65;
     o.mesh.position.set(x,(level===10?.48:.027)+bob,z);
     o.base.position.set(x,.008,z);o.base.rotation.order='YXZ';o.base.rotation.y=o.mesh.rotation.y;
-    o.mesh.visible=o.base.visible=focus<=0||focus===room||cam.span>=19;
   }
 }
 function tag(label,x,y,gold){
@@ -260,7 +285,7 @@ function glow(x,y,z,r,amount){
   ctx.fillStyle=g;ctx.fillRect(a-r,b-r,2*r,2*r)
 }
 function effects(u){
-  if(sites[focus]?.theme===1&&!follow){
+  if(sites[focus]?.theme===1&&state.rooms[focus].members.length&&!follow){
     const {x,z}=sites[focus]
     if(mood>.08)for(const side of [-1,1])glow(x+.58*side,1.78,z+.71,.77*u,.48*mood)
     for(let i=0;i<26;i++){
@@ -311,12 +336,29 @@ function wake(o,u){
     ctx.arc(...project(x-d*cos(a)+b*sin(a),.058,z+d*sin(a)+b*cos(a)),.087*u,0,tau);ctx.fill()
   }
 }
-function overlay(dt){
+function illuminate(dt){
+  const room=hover>=0?hover:preview;
+  const show=room>0&&!follow&&(focus<0||focus===room);
+  if(show&&litRoom!==room){litRoom=room;lightProgress=0}
+  lightProgress=reduced?Number(show):clamp(lightProgress+(show?dt/.21:-dt/.16));
+  if(lightProgress===0)litRoom=-1;
+  return lightProgress*lightProgress*(3-2*lightProgress);
+}
+function overlay(opacity){
   ctx.setTransform(scale,0,0,scale,0,0);
   ctx.clearRect(0,0,w,h);
   targets=[];
+  if(focus===WRECK)return;
   const u=h/cam.span;
   effects(u);
+  if(focus===-1&&wreck){
+    const [x,y]=project(wreck.x,1.9,wreck.z);
+    if(x>=0&&y>=0&&x<=w&&y<=h){
+      const width=9.4*abs(cos(cam.yaw+wreck.yaw))+2.3;
+      targets.push({id:WRECK,x,y,w:Math.max(32,width*u),h:Math.max(24,6.3*u)});
+      if(hover===WRECK)targets.push({id:WRECK,...tag('외해의 난파선',x,y-4.1*u-12,false)});
+    }
+  }
   const active=focus>=0?focus:hover>=0?hover:preview;
   for(let i=0;i<sites.length;i++){
     if(focus>=0&&focus!==i)continue;
@@ -324,23 +366,22 @@ function overlay(dt){
     if(a<0||b<0||a>w||b>h)continue;
     if(i===0){
       targets.push({id:0,x:a,y:b,w:u*16.8,h:u*9.7});
-      if(active===0&&focus<0)targets.push({id:0,...tag('먼종별 본섬',a,b-5.83*u,true)});
+      const [keepX,keepY]=project(-1,6.72,-3.2);
+      targets.push({id:0,x:keepX,y:keepY,w:3.94*u,h:5.8*u});
+      if(active===0&&focus<0){
+        const [flagX,flagY]=project(-1.42,9.78,-3.46);
+        targets.push({id:0,...tag('먼종별 본섬',flagX,Math.min(flagY-.35*u,b-5.9*u),true)});
+      }
       continue;
     }
+    const top=project(x,[3.93,4.26,4.92,3.59][theme],z-.56)[1];
     targets.push({id:i,x:a,y:b,w:Math.max(24,5.16*u),h:Math.max(22,4.36*u)});
-    if(follow)continue;
-    const open=i===active,room=state.rooms[i];
-    const p=reduced?Number(open):clamp((stretch.get(room.id)||0)+(open?1:-1)*dt/.23);
-    stretch.set(room.id,p);
-    if(p&&focus<0)loop(x,z,2.86,'rgba(255,234,168,'+p*.93+')');
-    if(u<8&&!p)continue;
-    let mast=clamp(a-u*1.78,9,w-9);
-    const base=b+.21*u,lift=clamp(u*[3.32,3.16,3.84,3.12][theme]+21,30,.48*h);
-    if(mast<146&&w>930&&h>650&&base-lift<220)mast=a+u*1.55;
-    const rect=drawChannelFlag(ctx,{x:mast,y:base,width:w,height:h,lift,reserved:avoid,
-      name:room.name,count:room.members.length,color:tags[theme],progress:p*p*(3-2*p),phase:t*2.86+i});
-    targets.push({id:i,x:mast,y:(rect.y+base)/2,w:20,h:abs(base-rect.y)+10});
-    targets.push({id:i,...rect,w:rect.w+9,h:rect.h+13});
+    targets.push({id:i,x:a,y:(top+b)/2,w:Math.max(19,3.42*u),h:Math.max(18,b-top)});
+    if(i!==litRoom)continue;
+    const room=state.rooms[i];
+    const rect=drawChannelLabel(ctx,{x:a,y:Math.min(top-9,b-24),width:w,height:h,
+      reserved:avoid,name:room.name,count:room.members.length,progress:opacity});
+    if(rect)targets.push({id:i,...rect});
   }
   for(const ship of fleet.values()){
     const {id,name,room}=ship.user;
@@ -363,12 +404,16 @@ function overlay(dt){
 }
 function targetView(){
   const aspect=w/h;
+  if(focus===WRECK){
+    const length=10.6*abs(sin(yaw+wreck.yaw))*sin(pitch);
+    return {x:wreck.x,z:wreck.z,y:2.36*cos(pitch),pitch,yaw,span:Math.max(9,6+length,13/aspect)/zoom};
+  }
   const ship=fleet.get(follow);
   if(ship){
     const {x,y,z}=ship.mesh.position;
     return {x,z,y:y+(ship.user.level===10?1.06:.69),pitch,yaw,span:Math.max(5.86,5.3/aspect)/zoom};
   }
-  if(focus===0)return {x:0,z:0,y:1.65,pitch,yaw,span:Math.max(16.3,22.3/aspect)/zoom};
+  if(focus===0)return {x:0,z:0,y:3.15,pitch,yaw,span:Math.max(18.2,24.6/aspect)/zoom};
   if(focus>0){
     const {x,z}=sites[focus];
     let reach=0;
@@ -391,7 +436,7 @@ function targetView(){
     margin=Math.max(margin,hypot(x-site.x,z-site.z)+1.6);
   }
   const span=Math.max(24.55,Math.max(22,2*(spread+margin))/aspect,reach*2*sin(pitch)+2*margin+.8);
-  return {x:0,y:1.08,z:0,pitch,yaw,span:span/zoom};
+  return {x:0,y:1.5,z:0,pitch,yaw,span:span/zoom};
 }
 
 const pointers=new Map();
@@ -413,11 +458,12 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   if(pointers.has(e.pointerId))pointers.set(e.pointerId,e);
   if(pointers.size===2){
-    zoom=clamp(pinch.zoom*separation()/pinch.d,.71,2.2);
+    zoom=clampZoom(pinch.zoom*separation()/pinch.d);
     return;
   }
   if(!drag){
     if(e.pointerType==='touch')return;
+    preview=-1;
     const q=hit(e);
     hover=q?.id??-1;hoverShip=q?.ship??null;
     canvas.style.cursor=q?'pointer':'grab';
@@ -442,11 +488,11 @@ canvas.onpointerup=e=>{
   drag=null;
 };
 canvas.onlostpointercapture=e=>{pointers.delete(e.pointerId);if(drag?.id===e.pointerId)drag=null};
-canvas.onpointerleave=()=>{hover= -1;hoverShip=null};
+canvas.onpointerleave=()=>{hover=-1;hoverShip=null};
 canvas.addEventListener('wheel',e=>{
   if(e.metaKey||e.ctrlKey)return;
   e.preventDefault();
-  zoom=clamp(zoom*exp(-e.deltaY*.0012),.71,2.2);
+  zoom=clampZoom(zoom*exp(-e.deltaY*.0012));
 },{passive:false});
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!root.hidden&&!root.querySelector('dialog[open]'))select(-1);
@@ -466,8 +512,9 @@ function frame(now){
   mood=light.period;
   const target=targetView(), rate=reduced?1:1-exp(-dt*9.4);
   for(const key in target)cam[key]=lerp(cam[key],target[key],rate);
-  renderer.draw(t,cam,mood,light.dawn,quality===2||ratio<.79,focus);
-  overlay(dt);
+  const opacity=illuminate(dt);
+  renderer.draw(t,cam,mood,light.dawn,quality===2||ratio<.79,litRoom,opacity);
+  overlay(opacity);
 }
 function resume(){
   cancelAnimationFrame(raf);

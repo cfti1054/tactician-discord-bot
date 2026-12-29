@@ -6,7 +6,8 @@ function islandWorld(world, previous) {
   const indices = new Map();
   function place(channel, index) {
     indices.set(channel.id, index);
-    rooms[index] = {id:channel.id, name:channel.name, members:[]};
+    const last = previous?.rooms[previous.indices.get(channel.id)];
+    rooms[index] = {id:channel.id, name:channel.name, theme:last?.theme, members:[]};
     channels.delete(channel.id);
   }
   for (let i = 1; i < rooms.length; i++) {
@@ -17,6 +18,15 @@ function islandWorld(world, previous) {
   for (const channel of channels.values()) {
     while (rooms[empty]) empty++;
     place(channel, empty);
+  }
+  // Deleting an early channel may compact the map, but a surviving village
+  // keeps its architecture. Give new channels the least used theme.
+  const usage = [0,0,0,0];
+  for (const room of rooms.slice(1)) if (room.theme !== undefined) usage[room.theme]++;
+  for (const room of rooms.slice(1)) {
+    if (room.theme !== undefined) continue;
+    room.theme = usage.indexOf(Math.min(...usage));
+    usage[room.theme]++;
   }
   const byId = new Map();
   for (const user of world.members) {

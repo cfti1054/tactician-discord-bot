@@ -2,6 +2,7 @@
 import bpy, sys, math, os, struct, time, json, gzip, functools
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 from pathlib import Path
 root=Path(__file__).resolve().parent
 sys.path.insert(0,str(root))
@@ -23,10 +24,32 @@ bsdf.inputs['Roughness'].default_value=.89
 @functools.lru_cache(None)
 def rgb(hexcolor):
     return tuple(bytes.fromhex(hexcolor[1:]))
-dirs=[Vector((math.cos(k*2.4),math.sin(k*2.4),.32+k*.18)).normalized() for k in range(9)]
+dirs=[Vector((math.cos(k*2.4),math.sin(k*2.4),.24+k*.125)).normalized() for k in range(14)]
+LIT = {'#ffd782', '#fff4c3'}
+
+def lamplight(points,polys,colors):
+    # Reserve 255 for panes and encode their local spill in the remaining alpha
+    # range. A single nearest-point query at build time keeps night lighting cheap.
+    lamps={vi for p,c in zip(polys,colors) if c in LIT for vi in p}
+    if not lamps:
+        return bytes(len(points))
+    tree=KDTree(len(lamps))
+    for vi in lamps:
+        tree.insert(points[vi],vi)
+    tree.balance()
+    spill=bytearray(len(points))
+    for i,p in enumerate(points):
+        distance=tree.find(p)[2]
+        if distance<1.24:
+            spill[i]=round(224*(1-distance/1.24)**2)
+    return spill
+
 def convert(name,model):
     verts={};polys=[];colors=[]
-    for points,color in model.polys:
+    groups=[]
+    for index,(points,color) in enumerate(model.polys):
+        if index in model.groups:
+            groups.append((len(polys),model.groups[index]))
         indices=tuple(dict.fromkeys(verts.setdefault((x,-z,y),len(verts)) for x,y,z in points))
         if len(indices)<3:continue
         polys.append(indices);colors.append(color)
@@ -45,12 +68,13 @@ def convert(name,model):
             for d in dirs:
                 hit=tree.ray_cast(p+d*.034,d,1.35)[3]
                 if hit!=None:occl+=1-hit/1.35
-            ao[idx]=1-.33*occl/len(dirs)
+            ao[idx]=1-.46*occl/len(dirs)
     mesh.calc_loop_triangles()
     layer=mesh.color_attributes.new(name='Color',type='BYTE_COLOR',domain='CORNER')
     data=bytearray();indices=[];cache={};points=list(verts)
+    spill=lamplight(points,polys,colors)
     for poly in mesh.polygons:
-        col=colors[poly.index]; base=rgb(col);em=255 if col in ('#ffd782','#fff4c3') else 0
+        col=colors[poly.index]; base=rgb(col);em=255 if col in LIT else 0
         for l in poly.loop_indices:
             vi=mesh.loops[l].vertex_index
             key=(vi,col)
@@ -58,14 +82,43 @@ def convert(name,model):
             layer.data[l].color_srgb=(*(v*a/255 for v in base),1)
             if key not in cache:
                 x,z,y=points[vi]
-                data.extend(struct.pack('<3h4B',round(x*1600),round(y*1600),round(-z*1600),*(round(v*a) for v in base),em))
+                data.extend(struct.pack('<3h4B',round(x*1600),round(y*1600),round(-z*1600),*(round(v*a) for v in base),em or spill[vi]))
                 cache[key]=len(cache)
     for tri in mesh.loop_triangles:
         col=colors[tri.polygon_index]
         for vi in tri.vertices:indices.append(cache[(vi,col)])
-    assert len(cache)<65536
+    if name=='Port' and '--web-only' not in sys.argv:
+        # Web uses one indexed draw; keep local pivots and individual houses in Blender.
+        group=bpy.data.collections.new('Port | village and headland')
+        scene.collection.children.link(group)
+        obj.name='Web merge'
+        pivot_obj=bpy.data.objects.new('Port',None)
+        group.objects.link(pivot_obj)
+        for (start,label),end in zip(groups, [v[0] for v in groups[1:]]+[len(polys)]):
+            faces=polys[start:end]
+            if not faces:continue
+            ids={}
+            local=[tuple(ids.setdefault(i,len(ids)) for i in face) for face in faces]
+            pts=[points[i] for i in ids]
+            bounds=[(min(a),max(a)) for a in zip(*pts)]
+            pivot=Vector((sum(bounds[0])*.5,sum(bounds[1])*.5,bounds[2][0]))
+            part=bpy.data.meshes.new(label)
+            part.from_pydata([Vector(v)-pivot for v in pts],[],local)
+            part.update()
+            tint=part.color_attributes.new(name='Color',type='BYTE_COLOR',domain='CORNER')
+            first=mesh.polygons[start].loop_start
+            for i,datum in enumerate(tint.data):
+                datum.color_srgb=layer.data[first+i].color_srgb
+            item=bpy.data.objects.new(label,part)
+            item.parent=pivot_obj
+            item.location=pivot
+            group.objects.link(item)
+        bpy.data.objects.remove(obj,do_unlink=True)
+        bpy.data.meshes.remove(mesh)
+        obj=None
+    code = "I" if len(cache)>65535 else "H"
     print(name,len(cache),len(indices)//3,flush=True)
-    return obj, struct.pack('<II',len(cache),len(indices))+data+struct.pack('<%dH'%len(indices),*indices)
+    return obj, struct.pack('<II',len(cache),len(indices))+data+struct.pack('<%d%s'%(len(indices),code),*indices)
 t=time.time()
 models=world.make()
 print('built',round(time.time()-t,2),flush=True)
@@ -74,22 +127,27 @@ raw=bytearray()
 for name,model in models.items():
     obj,chunk=convert(name,model)
     raw.extend(chunk)
+    if name=='Falls':
+        obj.parent=bpy.data.objects.get('Port')
     if name.startswith('Cove'):
-        i=int(name[-1]);obj.location=((1 if i%2 else -1)*14,(1 if i<2 else -1)*8.5,0)
+        i=int(name[-1]);obj.location=((1 if i%2 else -1)*19.25,(1 if i<2 else -1)*8.5,0)
     elif name.startswith('Ship'):
-        i=int(name[4:])-1;obj.location=(-10.8+5.4*(i%5),-14-5*(i//5),.32 if i==9 else 0)
+        i=int(name[4:])-1
+        # Fleet moored in pairs around the four outer harbours, outside camera 01.
+        side = 1 if i%2 else -1
+        x,y,angle = [(17,4.86,.47),(21.66,5.47,-.45),(16.21,-10.85,.78),
+                     (21.6,-11.54,-.48),(19.75,-13.27,.21)][i//2]
+        obj.location=(side*x,y,.32 if i==9 else 0)
+        obj.rotation_euler.z=side*angle
     elif name=='Rotor':
+        obj.parent=bpy.data.objects.get('Port')
         obj.location=(4.766,.326,4.6);obj.rotation_euler=(0,.52,-.11)
-with open('port.bin.gz','wb') as output:output.write(gzip.compress(raw,compresslevel=8))
+with open('port.bin.gz','wb') as output:output.write(gzip.compress(raw,compresslevel=7,mtime=0))
 Path('parts.json').write_text(json.dumps(list(models)))
-bpy.ops.object.light_add(type='SUN', location=(2,4,14))
-sun=bpy.context.object
-sun.rotation_euler=(math.radians(25),math.radians(-32),math.radians(-15))
-sun.data.energy=2.2
-scene.world=bpy.data.worlds.new('Haze');scene.world.color=(.42,.55,.69)
-bpy.ops.object.camera_add(location=(0,-40,32),rotation=(math.radians(52),0,0))
-scene.camera=bpy.context.object;scene.camera.data.type='ORTHO';scene.camera.data.ortho_scale=44
-scene.render.resolution_x=1920;scene.render.resolution_y=1200
+if '--web-only' in sys.argv:
+    print('Finished web geometry',time.time()-t,flush=True)
+    sys.exit(0)
+from studio import setup
+setup(scene)
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'Archipelago.blend'),compress=True)
 print('seconds',time.time()-t,'web size',os.stat('port.bin.gz').st_size,flush=True)
-

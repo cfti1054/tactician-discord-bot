@@ -3,6 +3,51 @@ const IslandNavigation = (() => {
   const {PI, cos, sin, hypot, atan2} = Math;
   const turn = 2 * PI;
   const harbours = new WeakMap();
+  const charts = new WeakMap();
+  const clearance = 1.6;
+
+  // The same chart drives the water, collision envelopes, and berth allocator.
+  // Keep the channels' arrival lanes clear out to the tips of their approaches.
+  function reefsFor(sites) {
+    if (charts.has(sites)) return charts.get(sites);
+    // Leave open sea beyond the outermost island as new channels appear.
+    // Fixed bearings and staggered distances keep the shoals in loose groups.
+    const edge = sites.reduce((d,s)=>Math.max(d,hypot(s.x,s.z)),0);
+    const offshore = Math.max(37,edge+21,edge*1.45);
+    const reefs = [
+      [-2.67, 3, 1.92, 41], [-2.46, 0,  .94, 27],
+      [-1.32, 4, 1.26, 16],
+      [ -.86, 9, 1.35, 74], [ -.66, 0, 2.02, 61], [-.49, 5, .88, 32],
+      [  .79, 2, 1.74, 45], [ 1.02, 5, 1.03, 87],
+      [ 2.55, 0, 2.02, 38], [ 2.21, 9, 1.12, 11],
+    ].map(([angle,offset,r,seed])=>{
+      const d = offshore+offset;
+      return {x:d*cos(angle),z:d*sin(angle),r,seed};
+    });
+    // At a low viewing angle the far edge of the screen is over three
+    // times as distant. Break up the open water with staggered skerries.
+    const scale = offshore/37;
+    const distant = [
+      [-3.08, 76, 2.1], [-2.93,104, 3.7], [-2.82,110, 1.5],
+      [-2.67, 83, 3.4], [-2.56, 78, 1.5],
+      [-2.36,104, 2.4], [-2.21, 96, 1.4], [-2.11,114, 3.1],
+      [-1.86, 75, 2.3], [-1.67, 94, 3.6], [-1.59, 90, 1.4],
+      [-1.31, 68, 2.2], [-1.19, 73, 1.3], [-1.06,108, 3.3],
+      [ -.78, 81, 2.7], [ -.57,103, 1.5], [ -.48, 99, 3.2],
+      [ -.21, 70, 1.9], [  .13,117, 3.4], [  .22,109, 2.1],
+      [  .38, 83, 3.1], [  .50, 79, 1.4], [  .84,102, 2.6],
+      [ 1.06, 69, 1.2], [ 1.18, 76, 3.3], [ 1.39, 98, 2.3],
+      [ 1.72, 86, 2.7], [ 1.83, 80, 1.6], [ 2.05,115, 3.6],
+      [ 2.22, 70, 2.2], [ 2.56, 98, 3.1], [ 2.65,104, 1.5],
+      [ 2.87, 76, 2.9],
+    ];
+    for (const [i,[angle,d,r]] of distant.entries()) {
+      reefs.push({x:d*scale*cos(angle),z:d*scale*sin(angle),r,seed:120+i,distant:true});
+    }
+    reefs.push({x:-30*scale,z:-66*scale,r:5.8,seed:201,distant:true,wreck:true,yaw:-.36});
+    charts.set(sites,reefs);
+    return reefs;
+  }
 
   // Keep existing berths in place when the next channel appears.
   function sitesFor(count, portrait) {
@@ -53,7 +98,9 @@ const IslandNavigation = (() => {
         const occupied = sites.some(s => s !== site && (s.theme < 0
           ? hypot(x/11.5, z/9.3) < 1
           : hypot(x-s.x, z-s.z) < 6.5));
-        if (!occupied) outer.push([x,z,PI/2-angle]);
+        if (!occupied && !reefsFor(sites).some(s=>hypot(s.x-x,s.z-z)<s.r+clearance)) {
+          outer.push([x,z,PI/2-angle]);
+        }
       }
       harbour.capacity += 4;
       harbour.radius += 1.55;
@@ -77,8 +124,9 @@ const IslandNavigation = (() => {
     const detours = [];
     // Safety ellipses do not overlap in either layout. Intersect the sailing
     // line once per island, replacing each blocked interval by a short arc.
-    for (const {x,z,theme} of sites) {
-      const rx = theme < 0 ? 11.5 : 4.6, rz = theme < 0 ? 9.3 : 4.38;
+    for (const {x,z,theme,r} of [...sites,...reefsFor(sites)]) {
+      const rx = r ? r+clearance : theme < 0 ? 11.5 : 4.6;
+      const rz = r ? r+clearance : theme < 0 ? 9.3 : 4.38;
       const ax = (a[0]-x)/rx, az = (a[1]-z)/rz;
       const dx = (b[0]-a[0])/rx, dz = (b[1]-a[1])/rz;
       const d2 = dx*dx + dz*dz;
@@ -113,5 +161,5 @@ const IslandNavigation = (() => {
     return path;
   }
 
-  return {sitesFor, berth, passage};
+  return {sitesFor, reefsFor, berth, passage};
 })();

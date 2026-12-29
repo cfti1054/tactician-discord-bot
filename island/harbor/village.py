@@ -1,13 +1,13 @@
-"""Coastal houses and a striped lantern tower, local +Y up and +Z toward the quay."""
+"""Quayside cottages and the lantern tower. Local +Y up, +Z toward the street."""
 from math import sin, cos, tau
 from random import Random
 
-CHALK = '#fff1cf'
-OAK = '#925534'
-DARK = '#61382d'
-NAVY = '#244055'
-TEAL = '#1b858a'
-BRASS = '#e69b3a'
+CHALK = '#fff2da'
+OAK = '#955735'
+DARK = '#55362c'
+NAVY = '#203749'
+TEAL = '#187477'
+BRASS = '#d99240'
 WINDOW = '#ffd782'
 LIGHT = '#fff4c3'
 
@@ -17,140 +17,208 @@ def shade(c, amount):
 
 
 def house(m, style, roof):
-    rng = Random(103 + style)
+    rng = Random(int(roof[1:], 16) + 171 * style)
     h = (1.08, 1.84, 1.28, 1.75)[style]
     rise = (.81, .78, .82, .94)[style]
-    plaster = ('#ffedcc', '#f6dcae', '#fff3d6', '#ffe3ae')[style]
-    shutters = (TEAL, '#2e6c86', '#509d87', '#345574')[style]
+    plaster = ('#f0c78e', '#ffefd3', '#ffe4c9', '#ffdfb4')[style]
+    shutters = (TEAL, '#33657d', '#478d7d', '#395b6d')[style]
+    wood = (OAK, '#693931', '#9f613f', '#95704c')[style]
     width, depth = .95, .739
     peak = h + rise
+    tall = style in (1, 3)
 
-    def wall(p, size, c, side=1):
-        # A small flat piece of painted trim, visible from the street or the back.
-        x,y,z = p
-        a,b = size[0]/2, size[1]/2
-        m.face([(x-a,y-b,z*side), (x+a,y-b,z*side), (x+a,y+b,z*side), (x-a,y+b,z*side)], c)
+    # A common local coordinate system for all four elevations, from street to attic.
+    def side(i, x, y, dz):
+        z = (width if i % 2 else depth) + dz
+        return ((x,y,z), (z,y,-x), (-x,y,-z), (-z,y,x))[i]
 
-    def timber(a, b, r=.035, c=OAK):
-        m.rod(a,b,r,c,4)
+    def panel(i,x,y,z,w,b,col):
+        q = [(x-w/2,y-b/2), (x+w/2,y-b/2), (x+w/2,y+b/2), (x-w/2,y+b/2)]
+        m.face([side(i,u,v,z) for u,v in q], col)
 
-    def window(x, y, shutters_on=True, side=1):
-        z = depth
-        wall((x,y,z+.007),(.36,.436),DARK,side)
-        wall((x,y,z+.012),(.282,.36),WINDOW,side)
-        wall((x,y,z+.017),(.027,.375),OAK,side)
-        wall((x,y+.024,z+.018),(.295,.026),OAK,side)
-        if not shutters_on:
-            return
-        for s in (-1,1):
-            wall((x+s*.238,y,z+.011),(.108,.425),shutters,side)
-            for v in (-.127,.127):
-                wall((x+s*.238,y+v,z+.015),(.108,.037),shade(shutters,.74),side)
-        m.box((x,y-.23,(z+.056)*side),(.442,.068,.128),OAK)
+    def beam(i,x,y,z,w,b,d,c):
+        m.box(side(i,x,y,z), (w,b,d), c, -tau*i/4)
+
+    def window(i,x,y,shaded=False):
+        # Outer lintel, shadow reveal, sash, divided lights and shutter louvers.
+        panel(i,x,y,.004,.399,.467,DARK)
+        panel(i,x,y,.009,.342,.416,CHALK if style != 1 else '#daac76')
+        panel(i,x,y,.014,.293,.362,NAVY)
+        panel(i,x,y,.019,.251,.314,WINDOW)
+        panel(i,x,y,.022,.251,.11,'#79a1a3')
+        panel(i,x,y+.075,.025,.26,.024,DARK)
+        panel(i,x,y-.067,.025,.26,.024,DARK)
+        panel(i,x,y,.029,.021,.352,DARK)
+        if i != 2:
+            beam(i,x,y-.237,.037,.442,.059,.13,shade(wood,1.12))
+        if i == 0:
+            beam(i,x,y+.228,.032,.435,.038,.089,wood)
+        if shaded:
+            for s in (-1,1):
+                u = x + .245*s
+                panel(i,u,y,.009,.099,.428,shade(shutters,.75))
+                panel(i,u,y,.013,.078,.395,shutters)
+                for k in range(6):
+                    panel(i,u,y-.15+.06*k,.017,.075,.022,shade(shutters,1.22))
+
+    def planter(x,y,seed):
+        m.box((x,y,depth+.104),(.533,.131,.163),'#935036')
+        m.box((x,y+.063,depth+.104),(.563,.036,.189),'#df8863')
+        for dx in (-.158,.158):
+            m.box((x+dx,y-.005,depth+.193),(.03,.139,.019),DARK)
+        flowers = ('#f55860','#fff1ce','#ffd255','#ea3d43')
+        for j in range(8):
+            u,v = x+(j-3.5)*.064, y+rng.uniform(.08,.134)
+            z = .856 + .039*(j%2)
+            m.ball((u,v,z),(.078,.055,.079),rng.choice(('#356944','#87a741','#467b45')))
+            # Fan of petals with a contrasting centre and trailing leaves.
+            a = .6*j
+            edge = [(u+sin(a+k*tau/6)*.046,v+.052+cos(a+k*tau/6)*.045,z+.054) for k in range(6)]
+            m.face(edge[::-1], flowers[(j+seed)%4])
+            if j%3==0:
+                m.face([(u-.043,v,.944),(u+.022,v,.948),(u+.015,y-.086,.977)],'#5f913a')
 
     m.box((0,h/2,0),(width*2,h,depth*2),plaster)
-    m.box((0,.073,0),(1.97,.146,1.54),'#988780')
-    m.box((0,h-.045,0),(1.956,.114,1.51),DARK)
-    if style in (1,3):
-        m.box((0,.948,0),(1.985,.085,1.54),OAK if style == 1 else '#e3b878')
-    for s in (-1,1):
-        x = width*s
-        m.face([(x,h,-depth),(x,h,depth),(x,peak,0)],plaster)
-        for sign in (-1,1):
-            m.box((x,.5*h,sign*depth),(.075,h,.075),DARK if style==1 else '#dba778')
-        # Painted gable end, small loft opening, and side windows.
-        timber((x,h,0),(x,peak-.014,0),.042)
-        for v in (-1,1):
-            timber((x,h+.03,.45*v),(x,h+.34,0),.036)
-        for y in ([.59,1.38] if style in (1,3) else [.59]):
-            for dz in (-.338,.338):
-                for front,ww,hh,color in [(.007,.38,.418,DARK),(.012,.30,.34,WINDOW),
-                                           (.017,.026,.35,OAK),(.019,.31,.024,OAK)]:
-                    px = x+s*front
-                    m.face([(px,y+dy*hh/2,dz+t*ww/2) for dy,t in [(-1,-1),(-1,1),(1,1),(1,-1)]],color)
-        if style==1:
-            m.box((s*.326,h*.5,depth),(.063,h,.056),OAK)
-            timber((s*.326,.992,depth+.02),(s*.542,1.169,depth+.02),.033)
-            timber((s*.926,.992,depth+.02),(s*.716,1.169,depth+.02),.033)
-    for y in ([.57,1.35] if style in (1,3) else [.57]):
-        for dx in (-.48,.48):
-            window(dx,y,False,-1)
+    m.box((0,.073,0),(1.97,.146,1.54),'#897b70')
+    m.box((0,h-.044,0),(1.956,.106,1.51),DARK)
+    if tall:
+        m.box((0,.922,0),(1.985,.085,1.54),wood)
+        m.box((0,.974,0),(1.954,.028,1.52),shade(wood,1.28))
+    for i in range(4):
+        half = depth if i%2 else width
+        # Stretcher bond in the stone foundations.
+        for k in range(7):
+            panel(i,half*(2*k-6)/7,.075,.039 if i%2 else .034,
+                  2*half/7-.012,.128,shade('#c7ae92',rng.uniform(.85,1.1)))
+        if i%2:
+            knee = peak-(rise+.048)*depth/.895
+            m.face([side(i,-depth,h,0),side(i,depth,h,0),side(i,depth,knee,0),
+                    side(i,0,peak,0),side(i,-depth,knee,0)],plaster)
+            beam(i,0,h+.341,.018,.056,.762,.055,wood)
+            for s in (-1,1):
+                m.rod(side(i,.556*s,h,.021),side(i,0,h+.394,.021),.034,wood,4)
+            panel(i,0,h+.21,.055,.21,.252,DARK)
+            panel(i,0,h+.21,.059,.145,.185,WINDOW)
+            panel(i,0,h+.21,.065,.025,.2,wood)
+        if i:
+            for y in ([.554,1.382] if tall else [.57]):
+                for s in (-1,1):
+                    window(i,s*(.338 if i%2 else .488),y,i!=2 and style in (0,2))
+        if style == 1:
+            for sign in (-1,1):
+                x = sign*(.635 if i%2 else .915)
+                m.rod(side(i,x,.956,.031),side(i,x*.57,1.184,.031),.031,wood,4)
+    for sx in (-1,1):
+        for sz in (-1,1):
+            m.box((width*sx,.5*h,depth*sz),(.081,h,.087),wood)
+        if tall:
+            beam(0,sx*.313,h*.5,.017,.052,h,.065,wood)
+            if style==1:
+                m.rod(side(0,sx*.313,.979,.024),side(0,sx*.502,1.174,.024),.035,wood,4)
 
-    # Both slopes have staggered, lightly varied baked clay tiles with darkened eaves.
+    # Crown each pan tile along its centre and overlap the preceding course.
+    # The visible lip and open shadow line read even at the overview camera.
     for s in (-1,1):
-        def point(u,v,dy=0):
-            return (u,peak-rise*v+dy,.895*s*v)
+        def p(x,v,dy=0):
+            return x,peak-(rise+.048)*v+dy,s*.895*v
         corners = [(-1.076,0),(1.076,0),(1.076,1),(-1.076,1)]
-        m.face([point(u,v,-.056) for u,v in corners],shade(roof,.67))
+        for dy in (0,-.066):
+            m.face([p(x,v,dy) for x,v in corners],shade(roof,.60))
         for a,b in zip(corners,corners[1:]+corners[:1]):
-            m.face([point(*a),point(*b),point(*b,-.056),point(*a,-.056)],shade(roof,.72))
-        for row in range(5):
-            start = -1.076
-            for col in range(10):
-                end = min(1.076,-1.076+(col+1-.5*(row%2))*2.152/9)
-                if end <= start:
+            m.face([p(*a),p(*b),p(*b,-.066),p(*a,-.066)],shade(roof,.73))
+        for row in range(6):
+            v,w = row/6,(row+1)/6
+            left = -1.076
+            for col in range(12):
+                right = min(1.076,-1.076+(col+1-.5*(row%2))*2.152/11)
+                if right-left<.01:
                     break
-                m.face([point(start,row/5),point(end,row/5),point(end,(row+1)/5,.017),point(start,(row+1)/5,.017)],
-                       shade(roof,rng.uniform(.93,1.065)))
-                start = end
-            m.face([point(-1.076,(row+1)/5),point(1.076,(row+1)/5),
-                    point(1.076,(row+1)/5,.017),point(-1.076,(row+1)/5,.017)],shade(roof,.72))
-        for u in (-1.077,1.077):
-            timber(point(u,0,-.012),point(u,1,-.012),.043,CHALK if style!=1 else OAK)
-    timber((-1.093,peak+.015,0),(1.093,peak+.015,0),.068,shade(roof,1.08))
-
-    # Chimney with corbelled crown and soot-dark flue.
+                tone = shade(roof,rng.uniform(.87,1.095))
+                profile = [(left+.003,0),((left+right)*.5,rng.uniform(.016,.025)),(right-.003,0)]
+                for (x0,d0),(x1,d1) in zip(profile,profile[1:]):
+                    m.face([p(x0,v,.004+d0),p(x0,w,.029+d0),p(x1,w,.029+d1),p(x1,v,.004+d1)],tone)
+                    m.face([p(x0,w),p(x1,w),p(x1,w,.029+d1),p(x0,w,.029+d0)],shade(tone,.75))
+                left=right
+        for x in (-1.077,1.077):
+            m.rod(p(x,0,-.009),p(x,1,-.009),.049,CHALK if style!=1 else OAK,4)
+        for j in range(8):
+            x = (j-3.5)*.264
+            m.box((x,h-.123,.818*s),(.067,.096,.159),wood)
+        m.rod((-1.06,h-.098,.897*s),(1.06,h-.098,.897*s),.043,'#556465',6)
+    for j in range(10):
+        x = -1.091 + j*.218
+        m.rod((x,peak+.018,0),(x+.225,peak+.018,0),.065,shade(roof,rng.uniform(.95,1.17)),6,.07)
+    # Corbelled chimney with chimney pot and dark flue.
     cx = -.636 if style != 2 else .66
-    m.box((cx,peak-.077,-.24),(.265,.731,.252),'#e7bb94')
-    m.box((cx,peak+.22,-.24),(.313,.079,.299),'#aa5437')
-    m.box((cx,peak+.259,-.24),(.176,.034,.162),DARK)
-    for dx,y in ((-.046,.08),(.049,-.03),(-.054,-.098)):
-        wall((cx+dx,peak+y,-.11),(.121,.052),'#c88058')
+    m.box((cx,peak-.077,-.24),(.265,.731,.252),'#a56648')
+    m.box((cx,peak+.225,-.24),(.313,.079,.299),'#873b2a')
+    m.box((cx,peak+.283,-.24),(.257,.061,.235),'#e7bc91')
+    m.box((cx,peak+.316,-.24),(.176,.012,.162),'#322724')
+    for j in range(6):
+        dx = (.029 if j%2 else -.029)
+        panel(0,cx+dx,peak+.146-j*.083,-.851,.181,.062,'#d18c68')
+        for sign in (-1,1):
+            m.box((cx+.131*sign,peak+.134-j*.08,-.24+dx),(.012,.054,.156),'#c57b57')
 
-    # Quayside door with carved upper panel, brass knob and sandstone steps.
-    doorway = -.44 if style in (0,2) else 0
-    wall((doorway,.482,.759),(.492,.856),DARK)
-    wall((doorway,.466,.764),(.407,.78),shutters)
-    wall((doorway,.68,.769),(.294,.234),NAVY)
-    wall((doorway,.68,.773),(.237,.16),WINDOW)
-    wall((doorway,.68,.777),(.022,.16),DARK)
-    wall((doorway,.327,.778),(.301,.302),shade(shutters,.82))
-    m.ball((doorway+.144,.426,.792),(.041,.041,.041),BRASS)
-    m.box((doorway,.068,.856),(.594,.136,.265),'#e7c59d')
-    window(.492 if doorway else .596,.544,style!=1)
-    if style in (1,3):
-        window(-.596,.544,style!=1)
+    # Front entry, raised door panels, brass fitting and sandstone steps.
+    door = -.44 if not tall else 0
+    beam(0,door,.478,.028,.478,.851,.069,DARK)
+    panel(0,door,.462,.066,.397,.773,shutters)
+    panel(0,door,.68,.069,.294,.236,NAVY)
+    panel(0,door,.68,.074,.246,.181,WINDOW)
+    panel(0,door,.68,.078,.019,.184,DARK)
+    for x in (door-.083,door+.083):
+        panel(0,x,.326,.07,.131,.29,shade(shutters,.65))
+        panel(0,x,.326,.075,.103,.259,shade(shutters,1.10))
+    m.ball((door+.141,.466,.841),.03,BRASS)
+    m.box((door,.065,.856),(.598,.13,.265),'#d6b28b')
+    m.box((door,.128,.815),(.53,.062,.177),'#f1d1a6')
+    window(0,.596 if tall else .456,.544,style!=1)
+    if tall:
+        window(0,-.596,.544,style!=1)
         for dx in (-.611,0,.611):
-            window(dx,1.396,style==3)
-    if style == 2:
-        # Striped bakery canvas with valance and two timber arms.
-        for i in range(9):
-            x = -.926 + i*.206
-            c = '#e35b41' if i%2==0 else '#fff6ce'
-            m.face([(x,1.184,.758),(x+.206,1.184,.758),(x+.206,.984,1.178),(x,.984,1.178)],c)
-            wall((x+.103,.944,1.178),(.206,.08),c)
-            m.face([(x,.904,1.178),(x+.103,.855,1.178),(x+.206,.904,1.178)],c)
+            window(0,dx,1.37,style==3)
+    if style==2:
+        # Bakery canvas over two bracketed arms, with a scalloped valance.
+        for j in range(11):
+            x = -.926+j*.1684
+            c = '#df5037' if j%2==0 else '#fff3d2'
+            path = [(1.17,.758),(1.077,.893),(1.012,1.038),(.984,1.178)]
+            for (y0,z0),(y1,z1) in zip(path,path[1:]):
+                m.face([(x,y0,z0),(x+.1684,y0,z0),(x+.1684,y1,z1),(x,y1,z1)],c)
+            m.face([(x,.984,1.178),(x,.913,1.178),(x+.042,.873,1.178),
+                    (x+.126,.873,1.178),(x+.1684,.913,1.178),(x+.1684,.984,1.178)],c)
         for s in (-1,1):
-            timber((s*.873,.714,.763),(s*.873,.968,1.168),.028)
+            m.rod((s*.873,.714,.763),(s*.873,.968,1.168),.024,wood,4)
     if style in (0,2,3):
-        # Gabled dormer above the eave.
-        x = .285 if style==0 else -.213
-        y = h + rise*.32
-        m.box((x,y+.144,.394),(.5,.294,.458),plaster)
-        m.face([(x-.25,y+.287,.623),(x+.25,y+.287,.623),(x,y+.549,.623)],plaster)
+        x = .31 if style==0 else -.215
+        y = h + rise*.285
+        m.box((x,y+.135,.394),(.487,.283,.458),plaster)
+        m.face([(x-.244,y+.272,.623),(x+.244,y+.272,.623),(x,y+.519,.623)],plaster)
         for s in (-1,1):
-            m.face([(x,y+.594,.029),(x,y+.594,.696),(x+s*.325,y+.258,.696),(x+s*.325,y+.258,.029)],shade(roof,.85))
-            timber((x,y+.594,.696),(x+s*.325,y+.258,.696),.037,CHALK)
-        wall((x,y+.193,.632),(.248,.244),DARK)
-        wall((x,y+.193,.638),(.18,.188),WINDOW)
-        wall((x,y+.193,.645),(.025,.19),DARK)
-    # Small planter with painted flowers.
-    x = .55
-    m.box((x,.294,.846),(.566,.152,.177),'#b56042')
-    m.box((x,.36,.846),(.609,.05,.199),OAK)
-    m.box((x,.403,.864),(.562,.071,.164),'#599440')
-    for i in range(5):
-        wall((x+.113*(i-2),.401+.028*(i%2),.955),(.079,.074),('#ff6971','#f8c13e','#fff2cd')[i%3])
+            m.face([(x,y+.56,.052),(x,y+.56,.696),(x+s*.315,y+.222,.696),(x+s*.315,y+.222,.052)],shade(roof,.89))
+            m.rod((x,y+.56,.696),(x+s*.315,y+.222,.696),.037,CHALK,4)
+        panel(0,x,y+.204,-.113,.248,.235,DARK)
+        panel(0,x,y+.204,-.107,.18,.177,WINDOW)
+        panel(0,x,y+.204,-.101,.025,.186,DARK)
+    if style==3:
+        # Wrought iron balcony and projecting joists.
+        m.box((0,1.09,.869),(1.59,.074,.309),'#d8af82')
+        m.box((0,1.346,1.013),(1.62,.035,.036),NAVY)
+        for j in range(13):
+            m.box((-.78+j*.13,1.228,1.011),(.02,.242,.02),NAVY)
+        for s in (-1,1):
+            m.box((s*.782,1.347,.884),(.038,.032,.257),NAVY)
+            m.rod((s*.716,.893,.764),(s*.716,1.079,.983),.03,wood,4)
+    planter(.549 if tall else .43,.224,style)
+    if style==1:
+        planter(-.59,1.061,3)
+    # A brass and glass wall lantern projects just to the left of the door.
+    x = door-.286
+    m.box((x,.811,.827),(.034,.034,.163),NAVY)
+    m.cyl((x,.628,.897),.059,.132,LIGHT,5,.073)
+    m.cyl((x,.758,.897),.087,.066,NAVY,5,.022)
+    m.cyl((x,.602,.897),.036,.034,BRASS,5,.079)
 
 
 def lighthouse(m):
@@ -160,20 +228,45 @@ def lighthouse(m):
     def tier(y,h,r,top,c,n=20):
         m.cyl((0,y,0),r,h,c,n,top)
 
-    tier(0,.145,1.066,1.026,granite)
-    tier(.145,.113,1.004,.978,'#bcc0bc')
+    rng = Random(1773)
+
+    def radial(angle,y,r):
+        return (sin(angle)*r, y, cos(angle)*r)
+
+    def bond(bottom,top,lower,upper,color,rows,stones):
+        # Each painted course projects over darker mortar, with a fine bevel
+        # catching the sun and a half-brick offset between successive rows.
+        tier(bottom,top-bottom,lower-.018,upper-.018,shade(color,.76),32)
+        for j in range(rows):
+            y = bottom+(top-bottom)*j/rows
+            z = bottom+(top-bottom)*(j+1)/rows
+            r = lower+(upper-lower)*j/rows
+            t = lower+(upper-lower)*(j+1)/rows
+            for k in range(stones):
+                a = (k+.5*(j%2))*tau/stones+.18
+                b = a+tau/stones-.005
+                d = rng.uniform(.002,.008)
+                c = shade(color,rng.uniform(.927,1.025))
+                foot = [radial(i,y+.002,r+d) for i in (a,b)]
+                head = [radial(i,z-.009,t+d+.001) for i in (a,b)]
+                lip = [radial(i,z-.003,t+d-.011) for i in (a,b)]
+                m.face([*foot,*reversed(head)],c)
+                m.face([*head,*reversed(lip)],shade(c,1.04))
+                for i,p,q in zip((a,b),foot,head):
+                    m.face([p,q,radial(i,z-.006,t-.038),radial(i,y+.003,r-.038)],shade(c,.77))
+
+    bond(0,.145,1.066,1.026,granite,1,26)
+    bond(.145,.258,1.004,.978,'#bcc0bc',1,24)
     tier(.258,.063,.945,.945,NAVY)
     def radius(y):
         return .903-(y-.32)*.082
 
     stripes = [.32,1.41,2.17,3.15,3.93,4.54]
     for i,(bottom,top) in enumerate(zip(stripes,stripes[1:])):
-        tier(bottom,top-bottom,radius(bottom),radius(top),red if i%2 else warm)
+        bond(bottom,top,radius(bottom),radius(top),red if i%2 else warm,
+             [6,4,5,4,3][i], [24,22,20,18,16][i])
     for y in [1.412,3.152]:
         tier(y,.044,radius(y)+.022,radius(y)+.019,crimson)
-
-    def radial(angle,y,r):
-        return (sin(angle)*r, y, cos(angle)*r)
 
     # Inset frames and sloped stone sills on all sides of the tower.
     def panel(angle,y,w,h,distance,color):
@@ -187,11 +280,22 @@ def lighthouse(m):
             if not i and y < 1.1:
                 continue
             a = angle+offset
-            panel(a,y,.235,.349,.013,NAVY)
-            panel(a,y,.145,.253,.02,WINDOW)
-            panel(a,y,.177,.027,.026,NAVY)
+            panel(a,y,.258,.373,.015,shade('#e3bb85',.91))
+            panel(a,y,.223,.336,.021,NAVY)
+            panel(a,y,.159,.263,.031,WINDOW)
+            panel(a,y,.16,.056,.034,'#8aafba')
+            panel(a,y,.183,.024,.037,NAVY)
+            panel(a,y,.023,.28,.039,NAVY)
+            m.box(radial(a,y+.179,radius(y)+.016),(.273,.055,.093),CHALK,-a)
             m.box(radial(a,y-.179,radius(y)+.035),(.308,.052,.124),granite,-a)
     a = .233
+    for side in (-1,1):
+        m.box(radial(a+side*.302,.745,.868),(.076,.968,.102),granite,-a)
+    for j in range(11):
+        q=tau*j/22
+        foot=radial(a,1.198,.872)
+        m.box((foot[0]+.295*cos(q)*cos(a),1.189+.27*sin(q),
+               foot[2]-.295*cos(q)*sin(a)),(.083,.101,.094),'#d5bd9c',-a)
     panel(a,.791,.554,.931,.018,DARK)
     panel(a,.762,.462,.89,.026,TEAL)
     panel(a,1.01,.3,.236,.031,NAVY)
@@ -219,6 +323,8 @@ def lighthouse(m):
     for i in range(12):
         a=tau*i/12
         m.rod(radial(a,5.162,.55),radial(a,5.86,.55),.036,NAVY,5)
+    for y in (5.245,5.307,5.722,5.784):
+        tier(y,.018,.556,.556,'#efae42',12)
     tier(5.47,.035,.564,.564,BRASS,12)
     tier(5.85,.094,.644,.644,NAVY,12)
     tier(5.944,.063,.756,.756,crimson)
@@ -226,3 +332,7 @@ def lighthouse(m):
     tier(6.285,.12,.361,.12,red)
     tier(6.405,.113,.101,.063,NAVY,10)
     m.ball((0,6.524,0),(.089,.107,.089),BRASS)
+    for i in range(12):
+        a=tau*i/12
+        m.rod(radial(a,6.002,.754),radial(a,6.29,.365),.012,'#b6402f',4)
+        m.rod(radial(a,6.29,.365),radial(a,6.407,.119),.012,'#b6402f',4)
