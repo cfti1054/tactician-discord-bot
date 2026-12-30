@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
-from island_link import island_link, island_secret
+from island_link import island_link
 
 from activity_board import (
     BOARD_DEBOUNCE_SECONDS,
@@ -831,14 +831,7 @@ class ActivityTracker(commands.Cog):
         if not self.can_enter_island(interaction.user):
             await interaction.response.send_message("아일랜드는 지정된 역할만 이용할 수 있습니다.", ephemeral=True)
             return
-        # 활동 실행은 최초 응답이어야 한다. 공유 현황판에는 개인 링크를 넣지 않는다.
-        if os.getenv("DISCORD_CLIENT_SECRET", "").strip() and island_secret():
-            try:
-                await interaction.response.launch_activity()
-                return
-            except discord.HTTPException:
-                if interaction.response.is_done():
-                    return
+        # 앱 인증 전에는 디스코드 활동을 모두가 열 수 없어 브라우저용 개인 링크를 본인에게만 보낸다.
         await self._send_island_link(interaction)
 
     async def handle_board_page(self, interaction: discord.Interaction, section: str, step: int) -> None:

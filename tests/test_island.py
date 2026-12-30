@@ -174,7 +174,7 @@ class IslandTest(unittest.TestCase):
         self.bot.http.bulk_upsert_global_commands.assert_awaited_once_with(
             123, payload=[command.to_dict.return_value, entry])
 
-    def test_persistent_board_button_opens_activity_or_private_link(self):
+    def test_persistent_board_button_always_sends_private_browser_link(self):
         async def run():
             await self.tracker.store.set_board(GUILD, 5, 77)
             response = AsyncMock()
@@ -183,15 +183,7 @@ class IslandTest(unittest.TestCase):
             button = await BoardIslandButton.from_custom_id(interaction, BoardIslandButton().item, None)
             with patch.dict(os.environ, DISCORD_CLIENT_SECRET="test"):
                 await button.callback(interaction)
-                response.launch_activity.assert_awaited_once_with()
-                response.edit_message.assert_not_awaited()
-                response.send_message.assert_not_awaited()
-                response.launch_activity.side_effect = discord.HTTPException(MagicMock(status=400), "disabled")
-                await button.callback(interaction)
-                self.assertTrue(response.send_message.await_args.kwargs["ephemeral"])
-            response.reset_mock()
-            with patch.dict(os.environ, DISCORD_CLIENT_SECRET=""):
-                await button.callback(interaction)
+            response.edit_message.assert_not_awaited()
             response.launch_activity.assert_not_awaited()
             kwargs = response.send_message.await_args.kwargs
             self.assertTrue(kwargs["ephemeral"])
