@@ -264,46 +264,49 @@ class IslandTest(unittest.TestCase):
             world = res.json()
             self.assertEqual(world["server_time_ms"], int(now.timestamp() * 1000))
             self.assertEqual(world["self_id"], str(USER))
-            self.assertEqual(world["seconds"], 38700)
-            self.assertEqual([c["id"] for c in world["channels"]], ["1", "2"])
+            self.assertEqual(world["seconds"], 49500)
+            self.assertEqual([c["id"] for c in world["channels"]], ["1", "2", "3"])
             self.assertEqual(world["channels"][0], {"id": "1", "name": "채널1"})
-            me, other = world["members"]
+            me, other, private = world["members"]
             self.assertEqual(me["seconds"], 36000)
             self.assertIsNone(me["channel_id"])
             self.assertEqual(other["seconds"], 2700)
             self.assertTrue(other["muted"] and other["stream"])
-            self.guild.voice_channels[0].permissions_for = lambda _: Obj(view_channel=False)
-            self.assertEqual(client.get(WORLD, headers=self.headers).json()["members"], [me])
+            self.assertEqual((private["id"], private["channel_id"]), ("55", "3"))
 
-    def test_private_room_disappears_for_privileged_viewer_until_public_again(self):
+    def test_private_rooms_have_islands_for_every_viewer(self):
+        room = channel(10, self.other, visible=False)
+        self.guild.voice_channels = [room, channel(11)]
+        world = self.client.get(WORLD, headers=self.headers).json()
+        self.assertEqual([c["id"] for c in world["channels"]], ["10", "11"])
+        self.assertEqual([(m["id"], m["channel_id"]) for m in world["members"]],
+                         [(str(USER), None), (str(self.other.id), "10")])
+
+    def test_exclude_command_saves_id_and_hides_channel(self):
         room = channel(10, self.me, self.other)
+        room.mention = "<#10>"
         self.guild.voice_channels = [room, channel(11)]
         self.me.voice.self_stream = True
-        now = datetime.now(KST)
-        self.tracker.voice_sessions = {(GUILD, USER): now - timedelta(seconds=60),
-                                       (GUILD, self.other.id): now - timedelta(seconds=120)}
-        with patch("api.routes.island.datetime") as clock:
-            clock.now.return_value = now
-            for public in (True, False, True):
-                room.permissions_for = lambda who: Obj(view_channel=public or who is self.me)
-                world = self.client.get(WORLD, headers=self.headers).json()
-                if public:
-                    self.assertEqual([c["id"] for c in world["channels"]], ["10", "11"])
-                    self.assertEqual([m["channel_id"] for m in world["members"]], ["10", "10"])
-                else:
-                    self.assertEqual(world["channels"], [{"id": "11", "name": "채널11"}])
-                    self.assertEqual(world["members"], [
-                        {"id": str(USER), "name": self.me.display_name, "channel_id": None,
-                         "seconds": 60, "muted": False, "stream": False}])
-                    self.assertEqual(world["seconds"], 0)
 
-    def test_public_room_still_requires_the_viewers_own_permission(self):
-        room = channel(1, self.other)
-        room.permissions_for = lambda who: Obj(view_channel=who is self.guild.default_role)
-        self.guild.voice_channels = [room]
-        world = self.client.get(WORLD, headers=self.headers).json()
-        self.assertEqual(world["channels"], [])
-        self.assertEqual([m["id"] for m in world["members"]], [str(USER)])
+        def run(*args):
+            interaction = Obj(guild=self.guild, user=self.me, response=AsyncMock())
+            asyncio.run(self.tracker.island_exclude.callback(self.tracker, interaction, *args))
+            call = interaction.response.send_message.await_args
+            self.assertTrue(call.kwargs["ephemeral"])
+            return call.args[0]
+
+        def world():
+            return self.client.get(WORLD, headers=self.headers).json()
+
+        self.assertIn("만들지 않습니다", run(room))
+        self.assertIn("이미", run(room))
+        self.assertEqual(self.tracker.store.hidden_island_channels(GUILD), {"10"})
+        self.tracker.store.load()
+        hidden = world()
+        self.assertEqual([c["id"] for c in hidden["channels"]], ["11"])
+        self.assertEqual([(m["id"], m["channel_id"], m["stream"]) for m in hidden["members"]],
+                         [(str(USER), None, False)])
+        self.assertTrue(self.tracker.island_exclude.default_permissions.manage_guild)
 
     def test_island_visibility_is_saved_by_guild_and_channel_id(self):
         trigger, room = channel(10), channel(11)
@@ -328,11 +331,11 @@ class IslandTest(unittest.TestCase):
         self.guild.voice_channels = [replacement, room]
         self.assertEqual(visible_ids(), ["12", "11"])
 
-    def test_island_only_registers_the_entry_command(self):
+    def test_island_registers_entry_and_exclude_commands(self):
         commands = [cmd.name for cmd in self.tracker.get_app_commands()]
         settings = [name for name, _ in MANAGEABLE_COMMANDS]
         for names in (commands, settings):
-            self.assertEqual([name for name in names if name.startswith("아일랜드")], ["아일랜드"])
+            self.assertEqual([name for name in names if name.startswith("아일랜드")], ["아일랜드", "아일랜드제외"])
 
     def _voice_channel(self, cid, category=123):
         voice = MagicMock(spec=discord.VoiceChannel)
@@ -449,7 +452,7 @@ class IslandTest(unittest.TestCase):
         reopened.name = room.name
         self.guild.voice_channels.append(reopened)
         check(reopened, occupied=True)
-        reopened.permissions_for = lambda _: Obj(view_channel=False)
+        asyncio.run(self.tracker.store.set_island_hidden(GUILD, reopened.id, True))
         check()
 
     def test_voice_move_across_midnight_and_reload(self):

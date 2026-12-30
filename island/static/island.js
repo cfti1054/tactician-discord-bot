@@ -56,7 +56,7 @@ function channelList(){
   if(key===lastList)return;
   lastList=key;
   list.replaceChildren();
-  if(!items.length)list.textContent='표시할 공개 음성 채널이 없어요.';
+  if(!items.length)list.textContent='표시할 음성 채널이 없어요.';
   items.forEach(([,name,members],i)=>{
     const button=document.createElement('button'),names=document.createElement('small');
     button.textContent=name+' · '+members.length+'명';
@@ -123,7 +123,7 @@ function display(){
     trip?.departure?'내 배가 출항하고 있어요.':
     room&&trip?(trip.arrival?room.name+' · 입항 중':'항해 중 → '+room.name):
     room?room.name+'에 정박 중'+(m.muted?' · 음소거':'')+(m.stream?' · 방송 중':''):
-    '공개 음성 채널에 접속하면 내 배가 나타나요.';
+    '음성 채널에 접속하면 내 배가 나타나요.';
   for(const id of ['mode','owner','hours','news'])ui(id).title=ui(id).textContent;
   if(ui('ports').open)channelList();
   if(ui('guide').open)setCatalogueLevel(state.me.level);
