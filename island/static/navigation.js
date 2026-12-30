@@ -4,7 +4,10 @@ const IslandNavigation = (() => {
   const turn = 2 * PI;
   const harbours = new WeakMap();
   const charts = new WeakMap();
+  const obstaclesByChart = new WeakMap();
   const clearance = 1.6;
+  const channelSpacing = 1.5;
+  const maxBow = 2.4 * channelSpacing;
 
   // The same chart drives the water, collision envelopes, and berth allocator.
   // Keep the channels' arrival lanes clear out to the tips of their approaches.
@@ -56,9 +59,10 @@ const IslandNavigation = (() => {
     const inner = [[-dx,-dz], [dx,-dz], [-dx,dz], [dx,dz],
       ...(portrait ? [[-18,0], [18,0]] : [[0,-15.5], [0,15.5]])];
     function add(x,z) {
-      const site = {x, z, theme:(sites.length - 1) % 4};
+      // Scale only the island centres. Piers, hulls and shorelines stay at model scale.
+      const site = {x:x*channelSpacing, z:z*channelSpacing, theme:(sites.length - 1) % 4};
       sites.push(site);
-      harbours.set(site, {sites, outer:[], radius:5.15, capacity:12});
+      harbours.set(site, {sites, outer:[], band:3});
     }
     for (const [x,z] of inner) {
       if (sites.length > count) return sites;
@@ -77,44 +81,64 @@ const IslandNavigation = (() => {
     return sites;
   }
 
-  const docks = [
-    [-1.69,2.94,-.21], [1.74,2.84,.31], [3.68,.83,1.09], [-3.68,.83,-1.09],
-    [2.93,-2.16,-.94], [-2.93,-2.16,.94], [0,-3.56,0],
+  // Local x, z and heading. Only the first pair is tied alongside the pier.
+  // The others lie at anchor in the open water in front of it (+z).
+  const moorings = [
+    [-1.69,2.94,-.21], [1.82,2.98,3.28], [-.19,5.77,1.71],
+    [-4.76,2.46, .03], [4.66,1.57,3.21], [ 2.73,6.32,2.03],
+    [-2.98,5.24,1.12], [-5.86,5.07,.36], [ 5.06,4.07,2.99],
+    [-4.66,7.86, .84], [ .28,9.03,1.54], [ 5.95,6.82,-.39],
   ];
+
+  const berthSpacing=2.9;
+  function canAnchor(sites,x,z) {
+    for (const site of sites) {
+      if (site.theme<0) {
+        if (hypot(x/11.5,z/9.3)<1.05) return false;
+        continue;
+      }
+      const dx=x-site.x, dz=z-site.z;
+      const {outer,band}=harbours.get(site);
+      // Skip harbours beyond their furthest row plus one hull clearance.
+      const extent=band*berthSpacing+3;
+      if (dx < -extent || dx > extent || dz < -6.5 || dz > extent) continue;
+      if (dx*dx+dz*dz<6.5**2) return false;
+      // Reserve even vacant close-in berths, so a new arrival never displaces a ship.
+      if (moorings.some(([a,b])=>(dx-a)**2+(dz-b)**2<2.6**2)) return false;
+      if (outer.some(([a,b])=>(x-a)**2+(z-b)**2<2.4**2)) return false;
+    }
+    return !reefsFor(sites).some(s=>hypot(x-s.x,z-s.z)<s.r+clearance);
+  }
+
+  // Fill the sides and front of the gathering. Fixed offsets keep the boats
+  // scattered at different headings without reshuffling them on every poll.
+  function extendHarbour(site,harbour) {
+    const band=harbour.band++;
+    for (let row=1;row<=band;row++) {
+      for (let col=-band;col<=band;col+=row===band?1:2*band) {
+        const phase=col*31.17+row*17.31;
+        const x=site.x+col*berthSpacing+.47*cos(phase);
+        const z=site.z+row*berthSpacing+.46*sin(phase*1.63);
+        if (canAnchor(harbour.sites,x,z)) harbour.outer.push([x,z,phase%turn]);
+      }
+    }
+  }
+
   function berth(site,slot) {
-    if (slot < docks.length) {
-      const [x,z,angle] = docks[slot];
+    if (slot < moorings.length) {
+      const [x,z,angle] = moorings[slot];
       return [site.x+x, site.z+z, angle];
     }
-    // Generate only occupied rows and cache them across animation frames.
-    // A busy channel must not place a boat on land or in another harbour.
     const harbour = harbours.get(site);
-    const index = slot - docks.length;
-    while (index >= harbour.outer.length) {
-      const {sites,outer,radius,capacity} = harbour;
-      for (let i = 0; i < capacity; i++) {
-        const angle = turn * (i + .5) / capacity;
-        const x = site.x + radius*cos(angle), z = site.z + radius*sin(angle);
-        const occupied = sites.some(s => s !== site && (s.theme < 0
-          ? hypot(x/11.5, z/9.3) < 1
-          : hypot(x-s.x, z-s.z) < 6.5));
-        if (!occupied && !reefsFor(sites).some(s=>hypot(s.x-x,s.z-z)<s.r+clearance)) {
-          outer.push([x,z,PI/2-angle]);
-        }
-      }
-      harbour.capacity += 4;
-      harbour.radius += 1.55;
-    }
+    const index = slot - moorings.length;
+    while (index >= harbour.outer.length) extendHarbour(site,harbour);
     return harbour.outer[index];
   }
 
   function approach(site,slot,point) {
     // Leave the pier before turning. The first two berths flank its posts.
-    if (slot >= docks.length) return [point[0],point[1]];
     if (slot < 2) return [site.x + (slot ? 2.2 : -2.2), site.z + 5.02];
-    const x = point[0]-site.x, z = point[1]-site.z;
-    const factor = 5.15 / hypot(x,z);
-    return [site.x + x*factor, site.z + z*factor];
+    return [point[0],point[1]];
   }
 
   function envelope({r,theme}) {
@@ -122,34 +146,57 @@ const IslandNavigation = (() => {
     return theme < 0 ? [11.5,9.3] : [4.6,4.38];
   }
 
-  // Plan once per arrival. Prefer open lanes in the initial map view, then
-  // try a shorter run or a different bearing in crowded archipelagos.
+  // Unlike through traffic, moored and yielding vessels can come close to
+  // their own island. Guard the narrower shoreline and the pier separately.
+  function harbourObstacles(sites) {
+    if (obstaclesByChart.has(sites)) return obstaclesByChart.get(sites);
+    const obstacles=[];
+    for (const site of [...sites,...reefsFor(sites)]) {
+      const {x,z}=site;
+      if (site.r || site.theme<0) obstacles.push([x,z,...envelope(site)]);
+      else obstacles.push([x,z,3.18,2.93],[x,z+3.1,1.47,1.23]);
+    }
+    obstaclesByChart.set(sites,obstacles);
+    return obstacles;
+  }
+
   function arrival(sites,to,slot) {
-    const site = sites[to];
-    if (!to || !site || !Number.isInteger(slot) || slot<0) return null;
+    return harbourRun(sites,to,slot,false);
+  }
+
+  function departure(sites,from,slot) {
+    return harbourRun(sites,from,slot,true);
+  }
+
+  function harbourRun(sites,room,slot,outbound) {
+    const site = sites[room];
+    if (!room || !site || !Number.isInteger(slot) || slot<0) return null;
     const end = berth(site,slot), [x,z] = end;
-    const inner = slot<docks.length;
+    const inner = slot<2;
     const [tx,tz] = approach(site,slot,end);
-    const direction = atan2(tz-site.z,tx-site.x);
     const side = slot%2 ? 1 : -1;
-    const obstacles = [[site.x,site.z+3.1,1.47,1.23]]; // pier
+    // Departures fan out from the two sides of the pier through the fleet.
+    // Arrivals favour starting inside the overview on their approach side.
+    const direction = outbound
+      ? PI/2 - (inner ? side*.46 : atan2(x-site.x,12))
+      : atan2(tz-site.z,tx-site.x);
+    const distances = outbound ? [12,10] : [10,8.5];
+    const obstacles = harbourObstacles(sites).filter(([a,b,r])=>hypot(x-a,z-b)<r+distances[0]+1);
     let limitX = 0, limitZ = 18;
-    for (const s of [...sites,...reefsFor(sites)]) {
-      if (!s.r) {
-        limitX = Math.max(limitX,Math.abs(s.x)+4.2);
-        limitZ = Math.max(limitZ,Math.abs(s.z)+6);
-      }
-      // Allow the final approach inside this harbour, but never over land.
-      const [rx,rz] = s===site && inner ? [3.18,2.93] : envelope(s);
-      if (hypot(x-s.x,z-s.z)<rx+11) obstacles.push([s.x,s.z,rx,rz]);
+    if (!outbound) for (const s of sites) {
+      limitX = Math.max(limitX,Math.abs(s.x)+4.2);
+      limitZ = Math.max(limitZ,Math.abs(s.z)+6);
     }
     const lanes = [], steps = inner ? 4 : 8;
     for (let j=-steps;j<=steps;j++) {
       const angle = direction+side*j*PI/8;
-      for (const distance of [10,8.5]) {
+      for (const distance of distances) {
         const a = x+distance*cos(angle), b = z+distance*sin(angle);
-        const outside = Math.max(0,Math.abs(a)-limitX)+Math.max(0,Math.abs(b)-limitZ);
-        lanes.push({a,b,score:outside+(10-distance)*.65+Math.abs(j-1)*.24});
+        // Prefer a shorter forward run over doubling back toward the island.
+        const penalty = outbound
+          ? Math.max(0,z+2-b)
+          : Math.max(0,Math.abs(a)-limitX)+Math.max(0,Math.abs(b)-limitZ);
+        lanes.push({a,b,score:penalty+(distances[0]-distance)*.65+Math.abs(j-(outbound?0:1))*.24});
       }
     }
     candidate: for (const {a,b} of lanes.sort((p,q)=>p.score-q.score)) {
@@ -157,9 +204,9 @@ const IslandNavigation = (() => {
       // berths instead have room for a slight bend on alternating sides.
       const u = inner ? tx : x+.28*(a-x)-side*.05*(b-z);
       const v = inner ? tz : z+.28*(b-z)+side*.05*(a-x);
-      const path = [[a,b,0]];
+      const path = [outbound ? [x,z,0] : [a,b,0]];
       for (let i=1;i<=16;i++) {
-        const t=i/16, s=1-t;
+        const t=outbound ? 1-i/16 : i/16, s=1-t;
         const px=s*s*a+2*s*t*u+t*t*x, pz=s*s*b+2*s*t*v+t*t*z;
         const [qx,qz,d] = path.at(-1);
         if (!clearLeg(path.at(-1),[px,pz],obstacles)) continue candidate;
@@ -204,7 +251,7 @@ const IslandNavigation = (() => {
       const a=corners[i-1], b=corners[i], length=dist(a,b);
       if (length>6) {
         const dx=(b[0]-a[0])/length, dz=(b[1]-a[1])/length;
-        const bow=(a[0]*dz-a[1]*dx>=0?1:-1)*Math.min(2.4,length*.085);
+        const bow=(a[0]*dz-a[1]*dx>=0?1:-1)*Math.min(maxBow,length*.085);
         for (const factor of [1,-1,.5,-.5]) {
           const p=[(a[0]+b[0])/2+dz*bow*factor,(a[1]+b[1])/2-dx*bow*factor];
           if (clear(a,p)&&clear(p,b)) {controls.push(p);break;}
@@ -268,7 +315,7 @@ const IslandNavigation = (() => {
       const {x,z} = obstacle, [rx,rz] = envelope(obstacle);
       // The control polygon never goes farther from the original leg than
       // one main-island radius plus the bow and the dock approach.
-      const margin=rx+17;
+      const margin=rx+11.5+maxBow+3;
       if (x<Math.min(a[0],b[0])-margin || x>Math.max(a[0],b[0])+margin ||
           z<Math.min(a[1],b[1])-margin || z>Math.max(a[1],b[1])+margin) continue;
       if (obstacle.r) obstacles.push([x,z,obstacle.r+1.2,obstacle.r+1.2]);
@@ -311,5 +358,5 @@ const IslandNavigation = (() => {
     return roundPassage(path,obstacles);
   }
 
-  return {sitesFor, reefsFor, berth, passage, arrival};
+  return {sitesFor, reefsFor, berth, passage, arrival, departure, harbourObstacles, clearLeg};
 })();

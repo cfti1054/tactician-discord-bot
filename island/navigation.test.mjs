@@ -4,21 +4,54 @@ import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('./static/navigation.js', import.meta.url), 'utf8');
-const {sitesFor, reefsFor, berth, passage, arrival} = runInNewContext(source + '\nIslandNavigation');
+const {sitesFor, reefsFor, berth, passage, arrival, departure, clearLeg, harbourObstacles} =
+  runInNewContext(source + '\nIslandNavigation');
 
-test('channel layouts preserve the demo and expand without moving occupied islands', () => {
+test('channel islands sit 50% farther from the main island without scaling the docks', () => {
+  for (const portrait of [false, true]) {
+    const sites = sitesFor(19,portrait);
+    const [x,z] = (portrait ? [7.2,16.6] : [14,8.5]).map(d=>d*1.5);
+    assert.deepEqual(Array.from(sites.slice(1,5), s => [s.x,s.z]), [[-x,-z],[x,-z],[-x,z],[x,z]]);
+    const radius = site => Math.hypot(site.x,site.z);
+    const firstRing=portrait ? 30.5 : 29;
+    for (const site of sites.slice(5,7)) assert.equal(radius(site),1.5*(portrait ? 18 : 15.5));
+    for (const site of sites.slice(7,19)) assert.ok(Math.abs(radius(site)-1.5*firstRing)<1e-8);
+    assert.ok(Math.abs(radius(sites[19])-1.5*(firstRing+12))<1e-8);
+    for (const site of sites.slice(1)) {
+      const [a,b] = berth(site,0);
+      assert.ok(Math.abs(a-site.x+1.69)<1e-8 && Math.abs(b-site.z-2.94)<1e-8);
+    }
+  }
+});
+
+test('adding new voice channels preserves occupied island positions', () => {
   for (const portrait of [false, true]) {
     const sites = sitesFor(100,portrait);
     assert.equal(sites.length,101);
     assert.deepEqual(sitesFor(0,portrait),sites.slice(0,1));
     assert.deepEqual(sitesFor(12,portrait),sites.slice(0,13));
-    const [x,z] = portrait ? [7.2,16.6] : [14,8.5];
-    assert.deepEqual(Array.from(sites.slice(1,5), s => [s.x,s.z]), [[-x,-z],[x,-z],[-x,z],[x,z]]);
     for (let i = 1; i < sites.length; i++) {
       const p = sites[i];
       assert.equal(p.theme,(i-1)%4);
       for (const other of sites.slice(0,i)) {
         assert.ok(Math.hypot(p.x-other.x,p.z-other.z) > 11.99);
+      }
+    }
+  }
+});
+
+test('a twelve-boat gathering stays in front of the pier at varied depths and angles', () => {
+  for (const portrait of [false,true]) {
+    const sites = sitesFor(12,portrait);
+    for (const site of sites.slice(1)) {
+      const group = Array.from({length:12},(_,i)=>berth(site,i));
+      const depths = group.map(([,z])=>z-site.z);
+      assert.ok(Math.min(...depths)>0 && Math.max(...depths)-Math.min(...depths)>5);
+      assert.ok(group.some(([x])=>x-site.x < -4) && group.some(([x])=>x-site.x > 4));
+      assert.ok(group.some(([,,a])=>Math.abs(Math.cos(a))<.2));
+      assert.ok(group.some(([,,a])=>Math.abs(Math.sin(a))<.2));
+      for (const [i,[x,z]] of group.entries()) {
+        for (const [u,v] of group.slice(0,i)) assert.ok(Math.hypot(x-u,z-v)>2.4);
       }
     }
   }
@@ -135,6 +168,45 @@ test('new arrivals sail from open water to the assigned berth on a clear, gradua
   assert.equal(arrival(sites,1,-1),null);
 });
 
+test('departures leave each berth on a clear bend toward open water', () => {
+  for (const portrait of [false,true]) for (const count of [1,4,6,12,100]) {
+    const sites=sitesFor(count,portrait), obstacles=harbourObstacles(sites);
+    for (const from of new Set([1,count])) {
+      const ends=new Set();
+      for (const slot of [0,1,2,3,4,5,6,7,8,9,10,11,12,22,39,68]) {
+        const path=departure(sites,from,slot);
+        assert.ok(path?.length>2);
+        const [x,z]=berth(sites[from],slot), [a,b]=path.at(-1);
+        assert.deepEqual(path[0].slice(0,2),berth(sites[from],slot).slice(0,2));
+        assert.ok(Math.hypot(a-x,b-z)>=9.99 && path.at(-1)[2]<13);
+        assert.ok(b>z);
+        if (count<=4 && slot<12) assert.ok(b>z+7);
+        assert.ok(!ends.has(a+','+b));
+        ends.add(a+','+b);
+        checkLegs(sites,path);
+        for (let i=1;i<path.length;i++) assert.ok(clearLeg(path[i-1],path[i],obstacles));
+        for (let i=2;i<path.length;i++) {
+          const [u,v]=path[i-2], [p,q]=path[i-1], [r,s]=path[i];
+          assert.ok(Math.cos(Math.atan2(q-v,p-u)-Math.atan2(s-q,r-p))>.8);
+        }
+      }
+    }
+  }
+  const sites=sitesFor(4,false);
+  assert.equal(departure(sites,0,0),null);
+  assert.equal(departure(sites,5,0),null);
+  assert.equal(departure(sites,1,-1),null);
+});
+
+test('yielding ships can clear the lane without crossing a pier, island or reef', () => {
+  const sites=sitesFor(4,false), obstacles=harbourObstacles(sites);
+  assert.ok(!clearLeg(berth(sites[1],0),berth(sites[1],1),obstacles));
+  assert.ok(clearLeg(berth(sites[1],0),berth(sites[1],6),obstacles));
+  assert.ok(!clearLeg([-15,0],[15,0],obstacles));
+  const {x,z}=reefsFor(sites)[0];
+  assert.ok(!clearLeg([x-4,z],[x+4,z],obstacles));
+});
+
 test('the open channel between the southern islands follows a gentle bow', () => {
   for (const portrait of [false,true]) {
     const sites=sitesFor(4,portrait);
@@ -155,6 +227,23 @@ test('all pier-to-pier routes clear islands and offshore reefs', () => {
     for (let i=1; i<=6; i++) for (let j=1; j<=6; j++) {
       if (i===j) continue;
       for (let a=0; a<3; a++) for (let b=0; b<3; b++) checkPath(sites,i,a,j,b);
+    }
+  }
+});
+
+test('neighbouring crowds expand ahead of the piers without sharing anchorage', () => {
+  for (const portrait of [false,true]) {
+    const sites=sitesFor(6,portrait);
+    const fleet=[];
+    for (let slot=0;slot<48;slot++) for (const site of sites.slice(1)) {
+      const [x,z]=berth(site,slot);
+      assert.ok(z>site.z);
+      for (const [u,v] of fleet) assert.ok((x-u)**2+(z-v)**2>=2.4**2);
+      fleet.push([x,z]);
+    }
+    for (const [i,point] of fleet.entries()) {
+      const site=sites[1+i%6];
+      assert.deepEqual(Array.from(berth(site,Math.floor(i/6))).slice(0,2),point);
     }
   }
 });

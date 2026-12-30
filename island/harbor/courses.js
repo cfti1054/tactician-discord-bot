@@ -44,24 +44,33 @@ varying vec2 pen;
 varying vec3 style;
 void main(){
   float own=style.x;
-  vec3 ink=mix(vec3(.55,1.,.91),vec3(1.,.85,.43),own);
-  float d,glow;
+  float alpha;
   if(style.z>.5){
-    float r=length(pen);
-    d=min(r-1.75,abs(r-7.4-.9*sin(5.*tm)));
-    glow=exp(-r*r*.018);
+    float r=length(pen),ring=abs(r-7.4-.9*sin(5.*tm));
+    alpha=.76*(1.-smoothstep(1.6,2.9,r))
+         +.54*(1.-smoothstep(.15,1.45,ring))+.1*exp(-r*r*.025);
   }else{
-    // Cumulative path distance keeps the dashes continuous around bends.
-    float period=clamp(21.*pixel,.32,3.);
-    float along=abs(fract(pen.x/period-tm*.95)-.5);
-    float cap=max(0.,along-.21)*period/max(.001,fwidth(pen.x));
-    d=length(vec2(cap,pen.y));
-    glow=.5*exp(-pen.y*pen.y*.26);
+    // Keep the phase tied to the continuous curve. The gradient ratio
+    // converts world length to screen pixels, even with a tilted camera.
+    float period=clamp(19.*pixel,.32,3.);
+    float across=length(vec2(dFdx(pen.y),dFdy(pen.y)));
+    float along=length(vec2(dFdx(pen.x),dFdy(pen.x)));
+    float spacing=period*across/max(.00001,along);
+    float radius=min(mix(2.15,2.65,own),spacing*.22);
+    float phase=fract(pen.x/period-tm*.88)-.5;
+    vec2 q=vec2(phase*spacing,pen.y)/max(.01,radius);
+    q.x-=.63;
+
+    // A round leading edge and two tangents meeting in a trailing tip.
+    float d=(q.x<-.44 ? .898*abs(q.y)-.44*q.x : length(q))-1.;
+    float aa=clamp(across*.6,.4,.9)/max(.01,radius);
+    float drop=1.-smoothstep(-aa,aa,d);
+    float rim=smoothstep(-.55,-.06,d);
+    vec2 light=q-vec2(.32,.4);
+    float glint=exp(-8.*dot(light,light));
+    alpha=drop*(.38+.25*rim+.48*glint)+.08*exp(-3.*d*d);
   }
-  float core=1.-smoothstep(.55+.4*own,1.7+.4*own,d);
-  float edge=1.-smoothstep(1.5,3.5,d);
-  float alpha=max(core,.58*edge+.34*glow);
-  gl_FragColor=vec4(mix(vec3(.02,.19,.25),ink,core),alpha*style.y*mix(.8,1.,own));
+  gl_FragColor=vec4(vec3(1.),alpha*style.y);
 }`
 
 export function sailingCourses(tm) {
@@ -94,6 +103,7 @@ export function sailingCourses(tm) {
     let count = 0
     for (const {course,own} of active) {
       const {path,from,to,alpha} = course
+      const opacity = own ? alpha : alpha*.68
       for (let i=1;i<path.length;i++) {
         const [x,z,start] = path[i-1], [u,v,end] = path[i]
         if (start>=to) break
@@ -104,12 +114,12 @@ export function sailingCourses(tm) {
         const before = i>1 && start>from ? path[i-2] : path[i-1]
         const after = i+1<path.length && end<to ? path[i+1] : path[i]
         adjacent.setXYZW(count,before[0],before[1],after[0],after[1])
-        stroke.setXYZW(count++,lo,hi,+own,alpha)
+        stroke.setXYZW(count++,lo,hi,+own,opacity)
       }
       const [x,z,length] = path.at(-1)
       if (to>=length) {
         ends.setXYZW(count,x,z,x,z)
-        stroke.setXYZW(count++,-1,-1,+own,alpha)
+        stroke.setXYZW(count++,-1,-1,+own,opacity)
       }
     }
     mesh.geometry.instanceCount = count

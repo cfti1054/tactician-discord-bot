@@ -40,18 +40,19 @@ function islandWorld(world, previous) {
   const me = byId.get(world.self_id);
   if (!me) throw new Error('Missing viewer');
   for (const room of rooms.slice(1)) {
-    const used = new Set();
-    for (const member of room.members) {
-      const old = previous?.byId.get(member.id);
-      if (old?.channel_id === room.id && old.slot >= 0 && old.slot < Math.max(3,room.members.length)) {
-        member.slot = old.slot;
-        used.add(old.slot);
-      }
+    // Keep each ship in place and leave departing berths clear for this poll.
+    // Only current residents carry their slot forward into the next snapshot.
+    const last = previous?.rooms[previous.indices.get(room.id)];
+    const reserved = new Set();
+    for (const old of last?.members ?? []) {
+      reserved.add(old.slot);
+      const member = byId.get(old.id);
+      if (member?.channel_id === room.id) member.slot = old.slot;
     }
     let next = 0;
     for (const member of room.members) {
       if (member.slot >= 0) continue;
-      while (used.has(next)) next++;
+      while (reserved.has(next)) next++;
       member.slot = next++;
     }
   }

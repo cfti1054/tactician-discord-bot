@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const {levels,ranks,airborne}=IslandModels;
+const {levels,ranks,hullHeight,nextUpgrade,advanceUpgrade}=IslandModels;
 const {sitesFor,reefsFor,berth}=IslandNavigation;
 const {sin,cos,abs,PI,hypot,exp}=Math;
 const tau=PI*2, clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v)), lerp=(a,b,t)=>a+(b-a)*t;
@@ -36,6 +36,9 @@ function select(room,user=null){
   if(user && room>0){
     follow=user;
     pitch=.38;yaw=.14;
+  }else if(room>0){
+    // Look down a little further to separate the sails in a crowded harbour.
+    pitch+=clamp((state.rooms[room].members.length-2)/10)*.4;
   }
   display();
 }
@@ -63,33 +66,72 @@ function channelList(){
     list.append(button);
   });
 }
+const logButton=ui('log'),captain=ui('captain'),thumbnail=ui('portrait');
+let drawnLevel,requestedLevel;
+async function drawPortrait(level){
+  if(level===drawnLevel||level===requestedLevel)return;
+  drawnLevel=null;
+  requestedLevel=level;
+  thumbnail.hidden=true;
+  try{
+    const draw=await loadShipPreview();
+    if(captain.hidden||level!==requestedLevel)return;
+    draw(thumbnail,level-1,-.42,level===1?.62:.32,null);
+    drawnLevel=level;
+    thumbnail.hidden=false;
+  }catch{
+    // Keep the painted sail and the live stats usable without a preview.
+  }finally{
+    if(level===requestedLevel)requestedLevel=null;
+  }
+}
+function setLogOpen(open){
+  const restoreFocus=captain.contains(document.activeElement);
+  captain.hidden=!open;
+  logButton.setAttribute('aria-expanded',String(open));
+  if(open)display();
+  else if(restoreFocus)logButton.focus({preventScroll:true});
+}
+logButton.onclick=()=>setLogOpen(captain.hidden);
+ui('log-close').onclick=()=>setLogOpen(false);
 let setCatalogueLevel;
 function display(){
   const m=state.byId.get(follow)||state.me;
-  const trip=fleet.get(m.id)?.trip;
+  const {trip,upgrade}=fleet.get(m.id)??{};
   const level=m.level-1,next=levels[level+1],port=state.rooms[focus],room=state.rooms[m.room];
   ui('mode').textContent=state.guild;
-  ui('population').textContent='음성 채널 '+(sites.length-1)+'개 · '+fleet.size+'명 접속';
-  ui('title').textContent=m.name+' · '+ranks[level];
+  // Ships may still be sailing away after their owners have left voice.
+  const online=state.byId.size-(state.me.room<0?1:0);
+  ui('population').textContent='음성 채널 '+(sites.length-1)+'개 · '+online+'명 접속';
+  ui('log-label').textContent=m===state.me?'내 배 정보':'선박 정보';
+  ui('title').textContent=ranks[level];
+  ui('owner').textContent=m.name;
   ui('level').textContent='Lv. '+m.level;
-  ui('hours').textContent=format(m.hours)+(next?' · '+ranks[level+1]+'까지 '+format(next-m.hours):' · 최고 단계');
+  ui('hours').textContent=format(m.hours);
+  ui('next').textContent=next?'다음 배 · '+ranks[level+1]:'최고 단계';
+  ui('remaining').textContent=next?format(next-m.hours)+' 남음':'';
+  if(!captain.hidden)drawPortrait(m.level);
   const pct=next?Math.floor((m.hours-levels[level])/(next-levels[level])*100):100;
+  ui('percent').textContent=pct+'%';
   ui('meter').setAttribute('aria-valuenow',pct);
   ui('meter').firstElementChild.style.width=pct+'%';
   const stage=state.serverHours>=3000?'해양 왕국':state.serverHours>=1000?'무역 도시':'항구 마을';
   ui('news').textContent=focus===WRECK?'외해의 난파선 · 바다를 눌러 복귀':
     focus===0?'본섬 · '+stage+' · '+format(state.serverHours):
-    port&&!follow?port.name+' · '+port.members.length+(port.members.some(p=>fleet.get(p.id)?.trip?.arrival)?'명 접속':'명 정박 중'):
+    upgrade?'선박 업그레이드 중 · Lv. '+upgrade.from+' → '+upgrade.to:
+    port&&!follow?port.name+' · '+port.members.length+(port.members.some(p=>fleet.get(p.id)?.trip)?'명 접속':'명 정박 중'):
+    trip?.departure?'내 배가 출항하고 있어요.':
     room&&trip?(trip.arrival?room.name+' · 입항 중':'항해 중 → '+room.name):
     room?room.name+'에 정박 중'+(m.muted?' · 음소거':'')+(m.stream?' · 방송 중':''):
     '공개 음성 채널에 접속하면 내 배가 나타나요.';
-  for(const id of ['mode','title','hours','news'])ui(id).title=ui(id).textContent;
+  for(const id of ['mode','owner','hours','news'])ui(id).title=ui(id).textContent;
   if(ui('ports').open)channelList();
   if(ui('guide').open)setCatalogueLevel(state.me.level);
 }
 for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','settings']]){
   const drawer=ui(panel);
   ui(button).onclick=()=>{
+    setLogOpen(false);
     if(panel==='ports')channelList();
     if(panel==='guide'){
       setCatalogueLevel??=mountShipCatalogue(drawer.querySelector('.catalogue'));
@@ -144,11 +186,42 @@ function stats(now){
   ui('stats').textContent=Math.round(fps)+' FPS · '+canvas.width+' × '+canvas.height;
   ui('clock').textContent='한국 시간 '+new Date(Date.now()+serverOffsetMs+9*3600000).toISOString().slice(11,16)+' · 실시간';
 }
-const panels=[...root.querySelectorAll('.brand-block,.hud button,.captain')];
-const panelObserver=new ResizeObserver(()=>{
+const panels=[...root.querySelectorAll('.brand-block,.hud button'),logButton,captain];
+let mapInsetX=0,mapInsetY=0;
+// Discord can resize the iframe before the SDK signals PiP, or leave it
+// at its normal size. Keep both signals independent during transitions.
+const smallView=matchMedia('(max-width: 520px) and (max-height: 300px)');
+let pictureInPicture=false,mini=false;
+function updateViewMode(){
+  const next=pictureInPicture||smallView.matches;
+  if(next===mini)return;
+  mini=next;
+  root.classList.toggle('mini',mini);
+  hover=preview=litRoom=-1;
+  hoverShip=null;
+  lightProgress=0;
+  targets=[];
+  canvas.style.cursor='grab';
+  measurePanels();
+}
+smallView.addEventListener('change',updateViewMode);
+updateViewMode();
+function measurePanels(){
+  if(mini){
+    avoid=[];
+    mapInsetX=mapInsetY=0;
+    return;
+  }
   avoid=panels.map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height)
     .map(r=>({x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height}));
-});
+  // The expanded logbook repels labels, but never reframes the map.
+  const width=root.clientWidth,height=root.clientHeight;
+  mapInsetX=Math.min(width*.08,width-ui('in').getBoundingClientRect().left);
+  mapInsetY=Math.min(height*.34,root.querySelector('.brand-block').getBoundingClientRect().bottom
+    +height-logButton.getBoundingClientRect().top);
+}
+const panelObserver=new ResizeObserver(measurePanels);
+panelObserver.observe(root);
 panels.forEach(el=>panelObserver.observe(el));
 
 function populate(){
@@ -170,10 +243,17 @@ function resize(){
   w=Math.max(1,canvas.clientWidth);h=Math.max(1,canvas.clientHeight);
   if(portrait!==(w/h<.86)){
     layout();
-    for(const ship of fleet.values()){
+    for(const [id,ship] of fleet){
+      ship.yielding=null;
+      if(ship.trip?.departure&&!state.indices.has(ship.user.channel_id)){
+        renderer.removeVessel(ship);
+        fleet.delete(id);
+        continue;
+      }
       ship.berth=berth(sites[ship.user.room],ship.user.slot);
       ship.trip=IslandVoyage.rechart(sites,ship.user,ship.trip);
     }
+    IslandVoyage.planYields(sites,fleet,t);
     display();
   }
   setResolution();
@@ -181,7 +261,7 @@ function resize(){
 new ResizeObserver(resize).observe(canvas);
 
 function syncWorld(world){
-  const prev=state, next=islandWorld(world,prev);
+  const prev=state, previousSites=sites, next=islandWorld(world,prev);
   if(Number.isFinite(world.server_time_ms))serverOffsetMs=world.server_time_ms-Date.now();
   state=next;
   // Temporary channels can be replaced between two snapshots, even with
@@ -201,13 +281,32 @@ function syncWorld(world){
   const oldRoom=prev?.rooms[focus]?.id;
   if(follow){
     const m=state.byId.get(follow);
-    if(!m||m.room<0)overview();else focus=m.room;
+    if(m?.room>0)focus=m.room;
+    else if(state.indices.has(oldRoom))select(state.indices.get(oldRoom));
+    else overview();
   }else if(oldRoom){
     if(!state.indices.has(oldRoom))overview();
     else focus=state.indices.get(oldRoom);
   }
+  let plotTraffic=changed;
   for(const [id,ship] of fleet){
-    if(!(state.byId.get(id)?.room>0)){
+    if(changed)ship.yielding=null;
+    if(state.byId.get(id)?.room>0)continue;
+    if(ship.trip?.departure&&!changed)continue;
+    const room=state.indices.get(ship.user.channel_id);
+    // The last user of a temporary room can leave in the same poll in which
+    // the island disappears. Keep only a non-interactive hull on the old course.
+    const chart=room?sites:previousSites;
+    if(room)ship.user={...ship.user,room};
+    ship.upgrade=null;
+    ship.mesh.geometry=renderer.models['Ship'+ship.user.level];
+    ship.yielding=null;
+    ship.trip=ship.trip?.departure
+      ? IslandVoyage.rechart(chart,ship.user,ship.trip)
+      : IslandVoyage.leave(chart,ship.user,t,reduced);
+    if(ship.trip){
+      plotTraffic=true;
+    }else{
       renderer.removeVessel(ship);
       fleet.delete(id);
     }
@@ -223,25 +322,32 @@ function syncWorld(world){
     }
     ship.user=user;
     ship.own=user.id===state.me.id;
-    ship.mesh.geometry=renderer.models['Ship'+user.level];
+    ship.upgrade=nextUpgrade(old,user,ship.upgrade,reduced);
+    ship.mesh.geometry=renderer.models['Ship'+(ship.upgrade?.from??user.level)];
     ship.berth=berth(sites[user.room],user.slot);
-    ship.size=user.slot<7?.79:.6;
+    ship.size=user.slot<2?.79:user.slot<12?.71:.6;
     ship.mesh.scale.setScalar(ship.size);
     ship.base.scale.setScalar(ship.size*1.06);
     // The viewer can open the activity just after joining voice. Other
     // members in that first snapshot are already at their moorings.
     const alreadyDocked=!prev && user.id!==state.me.id;
+    const prior=ship.trip;
     ship.trip=IslandVoyage.plan(sites,user,old,state.indices,ship.trip,t,alreadyDocked,reduced);
+    if(ship.trip){
+      ship.yielding=null;
+      if(!ship.trip.arrival&&ship.trip!==prior)plotTraffic=true;
+    }
     if(!old||old.room<0){
       ship.opacity=ship.trip?.arrival?0:1;
       ship.mesh.rotation.y=ship.trip?IslandVoyage.sample(ship.trip,ship.berth,t).angle:ship.berth[2];
     }
   }
+  if(plotTraffic)IslandVoyage.planYields(sites,fleet,t);
   display();
 }
 function moveShips(dt){
-  let i=0,docked=false;
-  for(const o of fleet.values()){
+  let i=0,refreshHud=false;
+  for(const [id,o] of fleet){
     const {level}=o.user;
     let [x,z,angle]=o.berth;
     o.opacity=1;
@@ -253,19 +359,38 @@ function moveShips(dt){
       o.opacity=pose.opacity;
       o.wake=pose.wake;
       o.course=pose.course;
-      if(t-o.trip.begin>=o.trip.duration){
-        docked=true;
+      if(t>=o.trip.begin+o.trip.duration){
+        refreshHud=true;
+        if(o.trip.departure){
+          renderer.removeVessel(o);
+          fleet.delete(id);
+          continue;
+        }
         o.trip=null;
       }
-    }else if(!reduced)angle+=.04*sin(t*.9+i);
+    }else if(!reduced){
+      angle+=.04*sin(t*.9+i);
+      if(o.yielding && t>=o.yielding.end)o.yielding=null;
+      if(o.yielding){
+        const shift=IslandVoyage.yieldPose(o.yielding,t);
+        x+=shift.x;z+=shift.z;angle+=shift.yaw;
+        o.wake=shift.wake;
+      }
+    }
     const bob=reduced?0:.036*sin(t*1.92+i++*1.9);
     const d=angle-o.mesh.rotation.y;
     o.mesh.rotation.y+=Math.atan2(sin(d),cos(d))*(reduced?1:1-exp(-dt*10));
     o.mesh.rotation.x=bob;o.mesh.rotation.z=bob*.65;
-    o.mesh.position.set(x,(airborne(level)?.48:.027)+bob,z);
+    // Let an incoming hull finish fading in before starting its reveal.
+    if(o.upgrade&&o.opacity===1&&advanceUpgrade(o.upgrade,t)){
+      o.mesh.geometry=renderer.models['Ship'+level];
+      o.upgrade=null;
+      refreshHud=true;
+    }
+    o.mesh.position.set(x,hullHeight(bob,o.upgrade),z);
     o.base.position.set(x,.008,z);o.base.rotation.order='YXZ';o.base.rotation.y=o.mesh.rotation.y;
   }
-  if(docked)display();
+  if(refreshHud)display();
 }
 function tag(label,x,y,gold){
   ctx.font='700 12px system-ui';
@@ -347,6 +472,7 @@ function overlay(opacity){
   if(focus===WRECK)return;
   const u=h/cam.span;
   effects(u);
+  if(mini)return;
   if(focus===-1&&wreck){
     const [x,y]=project(wreck.x,1.9,wreck.z);
     if(x>=0&&y>=0&&x<=w&&y<=h){
@@ -380,19 +506,27 @@ function overlay(opacity){
     if(rect)targets.push({id:i,...rect});
   }
   for(const ship of fleet.values()){
+    if(ship.trip?.departure)continue;
     const {id,name,room}=ship.user;
     if(focus>=0&&focus!==room)continue;
     const {x,y,z}=ship.mesh.position;
-    const [a,b]=project(x,y+(airborne(ship.user.level)?1:.69),z);
+    const [a,b]=project(x,y+.69,z);
     if(a<0||b<0||a>w||b>h)continue;
     if(ship.opacity<=.25)continue;
     const own=id===state.me.id, highlighted=hoverShip===id;
-    if(!own&&!highlighted&&u<8)continue;
+    if(!own&&!highlighted&&!ship.upgrade&&u<8)continue;
     const box={id:room,ship:id};
     targets.push({...box,x:a,y:b,w:Math.max(18,2.68*u*ship.size),h:Math.max(17,1.92*u*ship.size)});
+    if(ship.upgrade&&(!follow||follow===id)){
+      const {from,to,progress}=ship.upgrade;
+      const top=project(x,y+3.4*ship.size,z)[1];
+      ctx.globalAlpha=clamp(Math.min(progress*6,(1-progress)*5));
+      tag('Lv. '+from+' → '+to,a,Math.min(top-15,b-30)-progress*9,false);
+      ctx.globalAlpha=1;
+    }
     if(follow)continue;
     ctx.globalAlpha=clamp((ship.opacity-.25)/.75);
-    if(highlighted||own)loop(x,z,1.35*ship.size,own?'#ffdf86':'#c4fff8');
+    if((highlighted||own)&&!ship.upgrade)loop(x,z,1.35*ship.size,ship.course?'#ffffff99':own?'#ffdf86':'#c4fff8');
     if(own||highlighted||(focus===room&&state.rooms[room].members.length<=7)){
       const pos=tag(name+(own?' · 나':''),a,b+Math.max(21,u*.81+12),own);
       targets.push({...box,...pos});
@@ -409,31 +543,49 @@ function targetView(){
   const ship=fleet.get(follow);
   if(ship){
     const {x,y,z}=ship.mesh.position;
-    return {x,z,y:y+(airborne(ship.user.level)?1.06:.69),pitch,yaw,span:Math.max(5.86,5.3/aspect)/zoom};
+    return {x,z,y:y+.69,pitch,yaw,span:Math.max(5.86,5.3/aspect)/zoom};
   }
   if(focus===0)return {x:0,z:0,y:3.15,pitch,yaw,span:Math.max(18.2,24.6/aspect)/zoom};
+  const c=cos(yaw),s=sin(yaw),rise=sin(pitch),up=cos(pitch);
   if(focus>0){
     const {x,z}=sites[focus];
-    let reach=0;
-    for(const m of state.rooms[focus].members){
-      const [a,b]=fleet.get(m.id).berth;
-      reach=Math.max(reach,hypot(x-a,z-b));
+    // Frame the pier and its fleet in camera space, including tall sails.
+    // A radius around the island would leave half the view empty.
+    let left=-3.2,right=3.2,top=Math.min(-3.2*rise-1.2*up,-1.1*rise-4.9*up),bottom=3.5*rise;
+    for(const ship of fleet.values()){
+      const m=ship.user;
+      if(m.channel_id!==state.rooms[focus].id)continue;
+      const {size}=ship;
+      let [a,b]=ship.berth;
+      if(ship.trip?.departure){
+        // Pan ahead of the bow, then ease back as the hull disappears.
+        const [endX,endZ]=ship.trip.path.at(-1);
+        const f=clamp((t-ship.trip.begin)/(ship.trip.duration*.65));
+        const lead=f*f*(3-2*f),weight=clamp(ship.opacity*4);
+        a=lerp(x,lerp(a,endX,lead),weight);
+        b=lerp(z,lerp(b,endZ,lead),weight);
+      }
+      const dx=a-x,dz=b-z,u=dx*c-dz*s,v=dx*s+dz*c,r=2*size;
+      left=Math.min(left,u-r);right=Math.max(right,u+r);
+      top=Math.min(top,(v-r)*rise-3.3*size*up);
+      bottom=Math.max(bottom,(v+r)*rise);
     }
-    return {x,z:z+.55,y:.57,pitch,yaw,span:Math.max(9.6,10.6/aspect,2*(reach+1.8)*Math.max(.85,1/aspect))/zoom};
+    const u=(left+right)/2,v=(top+bottom)/(2*rise);
+    const span=Math.max(9.6,10.6/aspect,bottom-top+3.6,(right-left+2.4)/aspect);
+    return {x:x+u*c+v*s,z:z-u*s+v*c,y:0,pitch,yaw,span:span/zoom};
   }
   let spread=0,reach=0;
-  const c=cos(yaw),s=sin(yaw);
   for(const site of sites){
-    spread=Math.max(spread,abs(site.x*c-site.z*s));
-    reach=Math.max(reach,abs(site.x*s+site.z*c));
+    spread=Math.max(spread,abs(site.x*c-site.z*s)+5.4);
+    reach=Math.max(reach,abs(site.x*s+site.z*c)*rise+5.8);
   }
-  let margin=5.4;
   for(const ship of fleet.values()){
-    if(ship.user.slot<7)continue;
-    const [x,z]=ship.berth,site=sites[ship.user.room];
-    margin=Math.max(margin,hypot(x-site.x,z-site.z)+1.6);
+    const [x,z]=ship.berth;
+    spread=Math.max(spread,abs(x*c-z*s)+1.6);
+    reach=Math.max(reach,abs(x*s+z*c)*rise+3);
   }
-  const span=Math.max(24.55,Math.max(22,2*(spread+margin))/aspect,reach*2*sin(pitch)+2*margin+.8);
+  const availableWidth=portrait?w:w-2*mapInsetX;
+  const span=Math.max(24.55,22/aspect,2*spread*h/availableWidth,2*reach*h/(h-mapInsetY));
   return {x:0,y:1.5,z:0,pitch,yaw,span:span/zoom};
 }
 
@@ -477,10 +629,11 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=e=>{
   pointers.delete(e.pointerId);
   if(!drag||drag.id!==e.pointerId)return;
-  if(!drag.moved){
+  if(!drag.moved&&!mini){
     const q=hit(e);
     if(q&&e.pointerType==='touch'&&focus<0&&!q.ship&&q.id>0&&preview!==q.id)preview=q.id;
     else if(q)select(q.id,q.ship);
+    else if(!captain.hidden)setLogOpen(false);
     else select(-1);
   }
   drag=null;
@@ -493,7 +646,9 @@ canvas.addEventListener('wheel',e=>{
   zoom=clampZoom(zoom*exp(-e.deltaY*.0012));
 },{passive:false});
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!root.hidden&&!root.querySelector('dialog[open]'))select(-1);
+  if(event.key!=='Escape'||root.hidden||mini||root.querySelector('dialog[open]'))return;
+  if(!captain.hidden)setLogOpen(false);
+  else select(-1);
 });
 
 function frame(now){
@@ -586,6 +741,7 @@ async function refresh(){
     if(root.hidden){
       root.hidden=false;
       resize();
+      measurePanels();
       Object.assign(cam,targetView());
       resume();
     }
@@ -602,7 +758,10 @@ async function connect(){
   status.textContent='디스코드 계정을 확인하는 중…';
   try{
     const {enterIsland}=await import(sdkUrl.href);
-    token=await enterIsland();
+    token=await enterIsland(pip=>{
+      pictureInPicture=pip;
+      updateViewMode();
+    });
   }catch(error){
     const notice=error?.notice||'[SDK 파일] 활동 모듈을 불러올 수 없어요. 웹 서비스 빌드를 확인해 주세요.';
     retry(notice+' 디스코드에서 /아일랜드로 개인 링크를 받을 수 있어요.',()=>location.reload());

@@ -50,6 +50,23 @@ test('wake sampling is based on distance rather than frames', () => {
   });
 });
 
+test('a yielding vessel disturbs the water only while sliding aside and returning', () => {
+  const {record,active}=wakeHistory(), ship=vessel();
+  ship.trip=null;
+  ship.yielding={};
+  ship.wake=.24;
+  record(ship,0);
+  ship.mesh.position.z=.65;
+  record(ship,.2);
+  assert.ok(active(.2).length>0 && active(.2).every(w=>w.tz>0));
+  assert.equal(active(1.2).length,0);
+  record(ship,1.4);
+  ship.mesh.position.z=0;
+  record(ship,1.6);
+  assert.ok(active(1.6).length>0 && active(1.6).every(w=>w.tz<0));
+  assert.equal(active(2.6).length,0);
+});
+
 test('new routes, stationary ships and simultaneous sailings do not create spurious wakes', () => {
   const {record,active}=wakeHistory(), a=vessel(), b=vessel();
   b.mesh.position.x=50;

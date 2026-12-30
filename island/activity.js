@@ -1,4 +1,4 @@
-import { DiscordSDK } from '@discord/embedded-app-sdk';
+import { Common, DiscordSDK, Events } from '@discord/embedded-app-sdk';
 
 // Only return fixed messages and numeric codes. SDK errors can contain OAuth data.
 class EntryError extends Error {
@@ -28,7 +28,7 @@ async function step(stage, hint, run, timeout = 15000) {
 
 // Discord hosts the iframe on <application ID>.discordsays.com.
 // The server uses its own application ID and verifies the OAuth identity.
-export async function enterIsland() {
+export async function enterIsland(onPictureInPicture) {
   const clientId = /^(\d+)\.discordsays\.com$/.exec(location.hostname)?.[1];
   if (!clientId) throw new EntryError('앱 주소', '디스코드 서버의 활동 메뉴에서 열어 주세요.');
   const sdk = await step('SDK 연결', '디스코드와 연결할 수 없어요. 활동을 다시 열어 주세요.', async () => {
@@ -65,6 +65,13 @@ export async function enterIsland() {
   const auth = await step('계정 연결', '디스코드 계정 연결이 거절됐어요.', () => sdk.commands.authenticate({access_token}));
   if (!auth?.user?.id || auth.user.id !== token?.split('.')[1]) {
     throw new EntryError('계정 확인', '접속 계정이 일치하지 않아요. 활동을 다시 열어 주세요.');
+  }
+  // The viewport covers initial layout and clients without this event.
+  // Enter the island even if the host rejects or never answers SUBSCRIBE.
+  if (onPictureInPicture) {
+    sdk.subscribe(Events.ACTIVITY_LAYOUT_MODE_UPDATE, ({layout_mode}) => {
+      onPictureInPicture(layout_mode === Common.LayoutModeTypeObject.PIP);
+    }).catch(() => {});
   }
   return token;
 }

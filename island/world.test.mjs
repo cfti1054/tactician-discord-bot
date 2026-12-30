@@ -37,6 +37,31 @@ test('live updates preserve channel sites, permanent IDs and occupied slots acro
   assert.notEqual(changed.me.slot, changed.byId.get('3').slot);
 });
 
+test('the last two ships in a crowded room keep their original berths when other members leave', () => {
+  const crew = Array.from({length:12}, (_,i) => user(String(12-i),'b'));
+  const first = sync(world(['a','b'],crew));
+  const next = sync(world(['b'],[user('1','b'),user('2','b')]),first);
+  assert.equal(next.me.room,1);
+  assert.equal(next.me.slot,11);
+  assert.equal(next.byId.get('2').slot,10);
+  const refill = sync(world(['b'],[user('3','b'),user('1','b'),user('2','b')]),next);
+  assert.equal(refill.byId.get('3').slot,0);
+  assert.equal(refill.me.slot,11);
+});
+
+test('new arrivals leave departing berths clear for one poll, including transfers between rooms', () => {
+  const first = sync(world(['a','b'],[user('1','a'),user('2','a'),user('3','b')]));
+  const next = sync(world(['a','b'],[user('3','a'),user('4','a'),user('1','b')]),first);
+  assert.equal(next.byId.get('3').slot,2);
+  assert.equal(next.byId.get('4').slot,3);
+  assert.equal(next.me.slot,1);
+  const refill = sync(world(['a','b'],[
+    user('5','a'),user('6','b'),user('2','a'),user('1','b'),user('4','a'),user('3','a')
+  ]),next);
+  assert.deepEqual(Array.from(refill.rooms[1].members,m=>m.slot),[0,1,3,2]);
+  assert.deepEqual(Array.from(refill.rooms[2].members,m=>m.slot),[0,1]);
+});
+
 test('a temporary island follows channel creation and deletion, even while empty', () => {
   const initial = sync(world([], [user('1',null)]));
   const created = sync(world(['temp'], [user('1',null)]), initial);

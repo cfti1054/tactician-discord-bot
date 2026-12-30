@@ -10,6 +10,7 @@ test('Discord SDK handshake, guild login and authentication', async () => {
   };
   const calls = [];
   let approvalError;
+  let layoutError;
   let status = 200;
   let receive;
   function reply(payload) {
@@ -40,6 +41,10 @@ test('Discord SDK handshake, guild login and authentication', async () => {
         user:{id:'789', username:'tester', discriminator:'0', public_flags:0},
         application:{id:'123', name:'island', description:''},
       }});
+    } else if (cmd === 'SUBSCRIBE') {
+      assert.equal(message.evt, 'ACTIVITY_LAYOUT_MODE_UPDATE');
+      if (layoutError) reply({cmd, nonce, evt:'ERROR', data:layoutError});
+      else reply({cmd, nonce, evt:null, data:{evt:message.evt}});
     }
   }
   globalThis.location = location;
@@ -58,6 +63,22 @@ test('Discord SDK handshake, guild login and authentication', async () => {
   const {enterIsland} = await import('./static/discord-activity.js');
   assert.equal(await enterIsland(), '456.789.0.signature');
   assert.deepEqual(calls, ['AUTHORIZE', 'POST', 'AUTHENTICATE']);
+
+  calls.length = 0;
+  const layouts = [];
+  assert.equal(await enterIsland(pip => layouts.push(pip)), '456.789.0.signature');
+  assert.deepEqual(calls, ['AUTHORIZE', 'POST', 'AUTHENTICATE', 'SUBSCRIBE']);
+  for (const layout_mode of [1, 0, 1, 2]) {
+    reply({cmd:'DISPATCH', evt:'ACTIVITY_LAYOUT_MODE_UPDATE', nonce:null, data:{layout_mode}});
+  }
+  await Promise.resolve();
+  assert.deepEqual(layouts, [true, false, true, false]);
+
+  calls.length = 0;
+  layoutError = {code:4000, message:'Unsupported event'};
+  assert.equal(await enterIsland(pip => layouts.push(pip)), '456.789.0.signature');
+  assert.deepEqual(calls, ['AUTHORIZE', 'POST', 'AUTHENTICATE', 'SUBSCRIBE']);
+  assert.equal(layouts.length, 4);
 
   calls.length = 0;
   approvalError = {code:4000, message:'Invalid redirect_uri: private auth details'};

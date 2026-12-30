@@ -5,7 +5,8 @@ import {runInNewContext} from 'node:vm';
 
 const source = ['navigation','voyage'].map(name =>
   readFileSync(new URL('./static/'+name+'.js',import.meta.url),'utf8')).join('\n');
-const {sitesFor,berth,plan,sample} = runInNewContext(source+'\n({...IslandNavigation,...IslandVoyage})');
+const {sitesFor,berth,plan,leave,sample,planYields,yieldPose,harbourObstacles,clearLeg} =
+  runInNewContext(source+'\n({...IslandNavigation,...IslandVoyage})');
 const sites = sitesFor(4,false);
 const indices = new Map([['a',1],['b',2],['c',3],['d',4]]);
 const member = {room:1,slot:0,channel_id:'a'};
@@ -43,6 +44,99 @@ test('new and previously offline ships fade in while sailing from open water', (
     }
     checkDocked(sample(trip,dock,trip.begin+trip.duration),dock);
   }
+});
+
+test('leaving voice sails out from the berth and fades without a transfer guide', () => {
+  const trip=leave(sites,member,7,false);
+  assert.ok(trip.departure && trip.begin===7 && trip.duration>0);
+  const start=sample(trip,dock,trip.begin);
+  assert.ok(Math.hypot(start.x-dock[0],start.z-dock[1])<1e-6);
+  assert.equal(start.opacity,1);
+  assert.equal(start.course,null);
+  let opacity=1,travelled=0,fading=0;
+  for (let i=1;i<60;i++) {
+    const pose=sample(trip,dock,trip.begin+trip.duration*i/60);
+    assert.equal(pose.course,null);
+    assert.ok(pose.opacity<=opacity && pose.opacity>=0);
+    const distance=p=>Math.hypot(pose.x-p[0],pose.z-p[1]);
+    const {path}=trip;
+    const leg=path.findIndex((p,j)=>j>0 &&
+      Math.abs(distance(path[j-1])+distance(p)-(p[2]-path[j-1][2]))<1e-6);
+    assert.ok(leg>0);
+    const along=path[leg][2]-distance(path[leg]);
+    assert.ok(along>=travelled-1e-6);
+    if (along>.5 && pose.opacity>0 && pose.opacity<opacity && pose.wake>0) fading++;
+    opacity=pose.opacity;
+    travelled=along;
+  }
+  assert.ok(fading>5,'wake and gradual fade overlap during the outward run');
+  const end=sample(trip,dock,trip.begin+trip.duration);
+  const [x,z]=trip.path.at(-1);
+  assert.ok(Math.hypot(end.x-x,end.z-z)<1e-6 && Math.hypot(end.x-start.x,end.z-start.z)>8);
+  assert.equal(end.opacity,0);
+  assert.equal(end.wake,0);
+  assert.equal(end.course,null);
+});
+
+test('reduced motion removes a departing vessel immediately', () => {
+  assert.equal(leave(sites,member,7,true),null);
+});
+
+const crowdedPier={room:4,slot:0,channel_id:'d'};
+function crowdedFleet(trip) {
+  const fleet=Array.from({length:12},(_,slot)=>({
+    slot,berth:berth(sites[4],slot),size:slot<2?.79:.71,trip:null
+  }));
+  fleet[0].trip=trip;
+  if (!trip.departure && !trip.arrival) fleet[0].berth=berth(sites[3],0);
+  planYields(sites,fleet,trip.begin);
+  return fleet;
+}
+
+for (const action of ['departure','transfer']) {
+  test('only ships blocking a crowded '+action+' move aside, then return safely', () => {
+    const destination={room:3,slot:0,channel_id:'c'};
+    const trip=action==='departure' ? leave(sites,crowdedPier,7,false)
+      : plan(sites,destination,crowdedPier,indices,null,7,false,false);
+    const [moving,...boats]=crowdedFleet(trip);
+    const land=harbourObstacles(sites);
+    let blockers=0,unaffected=0;
+    assert.ok(!moving.yielding);
+    for (const boat of boats) {
+      const [x,z]=boat.berth;
+      let nearest=Infinity,drift=0;
+      // Compare where the hull actually goes with an unmoving berth, independently
+      // of the planner's own closest-point and arrival-time calculations.
+      for (let i=0;i<=180;i++) {
+        const now=trip.begin+trip.duration*i/180;
+        const ship=sample(trip,moving.berth,now);
+        nearest=Math.min(nearest,Math.hypot(ship.x-x,ship.z-z));
+        const delta=boat.yielding ? yieldPose(boat.yielding,now) : {x:0,z:0};
+        drift=Math.max(drift,Math.hypot(delta.x,delta.z));
+        const a=x+delta.x,b=z+delta.z;
+        assert.ok(Math.hypot(ship.x-a,ship.z-b)>2.1,'clearance at berth '+boat.slot);
+        if (boat.yielding) assert.ok(clearLeg(boat.berth,[a,b],land));
+      }
+      if (nearest<2.1) {
+        blockers++;
+        assert.ok(drift>.3);
+      } else if (nearest>2.4) {
+        unaffected++;
+        assert.equal(drift,0);
+      }
+      if (boat.yielding) for (const time of [trip.begin,trip.begin+trip.duration+2]) {
+        const {x,z,yaw,wake}=yieldPose(boat.yielding,time);
+        assert.ok(Math.hypot(x,z,yaw,wake)<1e-8);
+      }
+    }
+    assert.ok(blockers>0 && unaffected>0);
+  });
+}
+
+test('an incoming ship does not trigger outbound manoeuvres', () => {
+  const trip=plan(sites,crowdedPier,null,indices,null,7,false,false);
+  assert.ok(trip.arrival);
+  assert.ok(crowdedFleet(trip).every(boat=>!boat.yielding));
 });
 
 test('polls and berth changes preserve an arrival without replaying it once docked', () => {

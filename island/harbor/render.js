@@ -2,6 +2,7 @@ import * as T from 'three'
 import {waterReflection} from './reflection.js'
 import {channelLife} from './channel-life.js'
 import {sailingCourses} from './courses.js'
+import {upgradeLights} from './upgrade.js'
 import {wakeField} from './wake.js'
 import {reefGeometry, reefFootprints} from './reef-mesh.js'
 import parts from './parts.json'
@@ -77,6 +78,9 @@ float beam(vec3 p) {
 `
 const landVert=`
 attribute vec4 pigment;
+#ifdef UPGRADE
+  varying vec3 reveal;
+#endif
 #ifdef ARRIVING
   varying float opacity;
 #endif
@@ -87,6 +91,9 @@ varying vec4 paint;
 varying vec3 pos;
 void main(){
   vec4 p=vec4(position,1.);
+  #ifdef UPGRADE
+    reveal=vec3(position.y-instanceColor.r,instanceColor.gb);
+  #endif
   #ifdef ARRIVING
     opacity=instanceColor.r;
   #endif
@@ -102,6 +109,9 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*p;
 }`
 const landFrag=common+`
+#ifdef UPGRADE
+  varying vec3 reveal;
+#endif
 #ifdef ARRIVING
   varying float opacity;
 #endif
@@ -111,6 +121,12 @@ const landFrag=common+`
 varying vec4 paint;
 void main(){
   if(pos.y<-.008) discard;
+  #ifdef UPGRADE
+    // Complementary cuts keep the original sails above the moving light
+    // and the new hull below it, including in the water reflection.
+    float seam=reveal.x+.055*sin(4.*pos.x+3.*pos.z-tm*5.);
+    if(seam*reveal.y<0.)discard;
+  #endif
   vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
   // A continuous, world-anchored plaster, grass and slate grain. Mipmapped
   // noise preserves the relief in close-up without scintillation on the map.
@@ -167,6 +183,11 @@ void main(){
   // Film-like shoulder for white walls; keep a cool tint in deep shadows.
   color=vec3(.027,.049,.071)+color*1.08;
   color=(color*(1.15+.43*color))/(1.17+.74*color*color);
+  #ifdef UPGRADE
+    float band=1.-smoothstep(.015,.29,abs(seam));
+    color+=vec3(.10,.66,.78)*(.43*edge+.18+band)*reveal.z;
+    color=mix(color,vec3(1.,1.,.92),band*band*min(1.,reveal.z*2.));
+  #endif
   #ifdef ARRIVING
     gl_FragColor=vec4(color,opacity);
   #else
@@ -360,6 +381,8 @@ export async function makeRenderer(canvas) {
   const channel = shader(landVert, landFrag, {CHANNEL:1})
   const life = channelLife(uniforms)
   const courses = sailingCourses(uniforms.tm)
+  const upgrades = upgradeLights()
+  const upgrading = shader(landVert, landFrag, {UPGRADE:1})
   const home = new T.Group(), coves = new T.Group()
   const rotor = new T.Mesh(models.Rotor, pigment)
   rotor.position.set(4.765, 4.6, -.325)
@@ -396,11 +419,11 @@ export async function makeRenderer(canvas) {
     transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
   })
   const ships = new T.Group(), plane = new T.PlaneGeometry(3.59, 1.64)
-  scene.add(home, coves, rocks, ocean, ships, life.mesh, courses.mesh)
+  scene.add(home, coves, rocks, ocean, ships, life.mesh, courses.mesh, upgrades.mesh)
   // Parked ships still share one draw per level. The two extra passes are
   // used only for levels with active arrivals, never per individual ship.
   const fleet = new Set(), ink = new T.Color()
-  const batches = new Map([pigment,shadow,hullDepth,arriving].map(m=>[m,new Map()]))
+  const batches = new Map([pigment,shadow,hullDepth,arriving,upgrading].map(m=>[m,new Map()]))
   function vessel(level) {
     const mesh = new T.Mesh(models['Ship'+level], pigment), base = new T.Mesh(plane, shadow)
     base.rotation.x = -PI/2
@@ -411,7 +434,7 @@ export async function makeRenderer(canvas) {
   function removeVessel(ship) {
     fleet.delete(ship)
   }
-  function append({geometry,matrix}, material, opacity) {
+  function append({geometry,matrix}, material, red, green=0, blue=0) {
     const group = batches.get(material)
     let batch = group.get(geometry)
     if (!batch || batch.instanceMatrix.count < fleet.size) {
@@ -430,12 +453,12 @@ export async function makeRenderer(canvas) {
       group.set(geometry, batch)
       ships.add(batch)
     }
-    if (opacity !== undefined) batch.setColorAt(batch.count, ink.setRGB(opacity,0,0))
+    if (red !== undefined) batch.setColorAt(batch.count, ink.setRGB(red,green,blue))
     batch.setMatrixAt(batch.count++, matrix)
   }
-  const underway = []
+  const underway = [], changing = []
   function updateFleet() {
-    underway.length = 0
+    underway.length = changing.length = 0
     for (const batch of ships.children) batch.count = 0
     for (const ship of fleet) {
       const {mesh,base,opacity} = ship
@@ -446,6 +469,11 @@ export async function makeRenderer(canvas) {
       if (opacity<1) {
         append(mesh,hullDepth)
         append(mesh,arriving,opacity)
+      } else if (ship.upgrade) {
+        const {to,cut,glow} = ship.upgrade
+        append(mesh,upgrading,cut,1,glow)
+        append({geometry:models['Ship'+to],matrix:mesh.matrix},upgrading,cut,-1,glow)
+        changing.push(ship)
       } else append(mesh,pigment)
       if (base.visible) {
         base.updateMatrix()
@@ -453,6 +481,7 @@ export async function makeRenderer(canvas) {
       }
     }
     courses.update(underway,2*camera.top/h)
+    upgrades.update(changing)
     for (const batch of ships.children) {
       batch.visible = batch.count > 0
       if (!batch.visible) continue

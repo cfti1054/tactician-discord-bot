@@ -47,3 +47,24 @@ test('simultaneous transfers share a batch and can finish independently', () => 
   assert.equal(mesh.geometry.instanceCount,2*others.length);
   assert.equal(stroke.getZ(0),0);
 });
+
+test('droplets and the destination ripple fade together, with a softer guide for other boats', () => {
+  const clock={value:1.5};
+  const {mesh,update}=sailingCourses(clock);
+  const own=ship(5,15,true),other=ship(5,15);
+  update([own,other],.03);
+  assert.ok(mesh.material.transparent && !mesh.material.depthWrite);
+  assert.equal(mesh.material.uniforms.tm,clock);
+  const {stroke}=mesh.geometry.attributes;
+  const mine=stroke.getW(0),theirs=stroke.getW(3);
+  assert.ok(theirs>0 && theirs<mine && mine<=own.course.alpha);
+  for (const i of [0,3]) {
+    assert.equal(stroke.getX(i+2),-1);
+    assert.equal(stroke.getW(i),stroke.getW(i+2));
+  }
+  own.course.alpha/=2;
+  other.course.alpha/=2;
+  update([own,other],.05);
+  assert.equal(stroke.getW(0),mine/2);
+  assert.equal(stroke.getW(5),theirs/2);
+});

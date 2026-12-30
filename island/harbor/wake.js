@@ -8,13 +8,14 @@ export function wakeHistory() {
   const sources = new WeakMap()
   const waves = []
   function record(ship, time) {
-    const {trip, wake, mesh, size} = ship
+    const {wake, mesh, size} = ship
+    const trip = ship.trip || ship.yielding
     if (!trip || !wake) return
     const {x,z} = mesh.position
     const last = sources.get(trip)
     if (!last || time-last.time>.25) {
       // Cap the sample density on long, accelerated crossings.
-      const step = Math.max(.32,trip.path.at(-1)[2]/(trip.duration*30))
+      const step = trip.path ? Math.max(.32,trip.path.at(-1)[2]/(trip.duration*30)) : .24
       sources.set(trip,{x,z,time,wake,step,next:step*.5})
       return
     }

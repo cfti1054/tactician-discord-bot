@@ -70,7 +70,7 @@ function mountShipCatalogue(catalogue) {
     '왕실의 문장을 수놓은 돛과 금빛 난간을 갖췄어요.',
     '높은 돛대 아래 별 문양을 새긴 돛이 펼쳐져요.',
     '어두운 선체 위로 찢어진 돛이 바닷빛을 내요.',
-    '줄무늬 기낭과 한 쌍의 황동 엔진으로 바다 위를 날아요.',
+    '줄무늬 기낭과 한 쌍의 황동 엔진을 달고 항해해요.',
     '가로 활대를 촘촘히 엮은 부채꼴 돛이 바람을 받아요.',
     '철갑 지붕 아래 노를 젓고 용머리가 뱃길을 열어요.',
     '뱃머리에 용을 새기고 양옆으로 둥근 방패를 걸었어요.',
@@ -80,7 +80,7 @@ function mountShipCatalogue(catalogue) {
     '갑판에 나무가 뿌리를 내리고 잎사귀 사이로 작은 성소가 보여요.',
     '초승달과 별이 새겨진 밤빛 돛을 따라 항해해요.',
     '검은 용의 뿔과 날개가 보랏빛 돛을 감싸요.',
-    '별을 품은 황금 고리와 상아색 날개를 달고 바다 위를 날아요.'
+    '별을 품은 황금 고리와 상아색 날개가 선체를 감싸요.'
   ];
 
   const homeAngle = .28;
@@ -139,8 +139,7 @@ function mountShipCatalogue(catalogue) {
     const status = byId('preview-status');
     status.textContent = '선박을 불러오는 중…';
     try {
-      const {createShipPreview} = await import(harborUrl.href);
-      draw = await createShipPreview();
+      draw = await loadShipPreview();
       redrawCards();
       for (const card of cards) card.disabled = false;
       status.hidden = true;
@@ -200,6 +199,14 @@ function mountShipCatalogue(catalogue) {
     });
     if (dialog.open) updateDetail();
   };
+}
+
+// Both the logbook and catalogue copy their thumbnails from one WebGL context.
+let previewRenderer;
+function loadShipPreview() {
+  return previewRenderer ??= import(harborUrl.href)
+    .then(module => module.createShipPreview())
+    .catch(error => { previewRenderer = null; throw error; });
 }
 
 const standaloneCatalogue = document.querySelector('main.catalogue');
