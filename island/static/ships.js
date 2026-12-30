@@ -46,7 +46,6 @@ function mountShipCatalogue(catalogue) {
     </div>
     <button class="btn" id="next" aria-label="다음 선박">›</button>
   </div>
-  <p id="feature"></p>
   <div class="line">
     <span class="text-small">드래그 · 방향키로 회전</span>
     <button class="btn" id="reset">시점 초기화</button>
@@ -59,28 +58,6 @@ function mountShipCatalogue(catalogue) {
     ['기본 색상', null],
     ['주황', '#ff7444'], ['노랑', '#ffbb38'], ['민트', '#2fb7aa'],
     ['하늘', '#69c9ef'], ['보라', '#bd81ff'], ['분홍', '#ef80b3']
-  ];
-  const features = [
-    '낮은 나무 선체에 노 두 개와 세 줄의 벤치를 얹었어요.',
-    '돛대 하나에 삼각 돛 두 장을 펼쳐요.',
-    '두 단으로 부푼 사각 돛과 창문이 달린 선실이 생겨요.',
-    '두 돛대에 사각 돛을 달고 뱃머리에 삼각 돛을 더했어요.',
-    '세 번째 돛대와 뱃머리의 긴 활대가 더해져요.',
-    '금빛 테두리를 두르고 양쪽에 대포를 네 문씩 실었어요.',
-    '왕실의 문장을 수놓은 돛과 금빛 난간을 갖췄어요.',
-    '높은 돛대 아래 별 문양을 새긴 돛이 펼쳐져요.',
-    '어두운 선체 위로 찢어진 돛이 바닷빛을 내요.',
-    '줄무늬 기낭과 한 쌍의 황동 엔진을 달고 항해해요.',
-    '가로 활대를 촘촘히 엮은 부채꼴 돛이 바람을 받아요.',
-    '철갑 지붕 아래 노를 젓고 용머리가 뱃길을 열어요.',
-    '뱃머리에 용을 새기고 양옆으로 둥근 방패를 걸었어요.',
-    '돛 대신 증기 기관과 커다란 외륜으로 항해해요.',
-    '두꺼운 장갑과 얼음을 가르는 튼튼한 뱃머리가 특징이에요.',
-    '황금빛 불사조가 날개를 펼치고 불꽃을 닮은 돛이 솟아올라요.',
-    '갑판에 나무가 뿌리를 내리고 잎사귀 사이로 작은 성소가 보여요.',
-    '초승달과 별이 새겨진 밤빛 돛을 따라 항해해요.',
-    '검은 용의 뿔과 날개가 보랏빛 돛을 감싸요.',
-    '별을 품은 황금 고리와 상아색 날개가 선체를 감싸요.'
   ];
 
   const homeAngle = .28;
@@ -107,7 +84,6 @@ function mountShipCatalogue(catalogue) {
     byId('rank').textContent = label(index);
     byId('ship-title').textContent = ranks[index];
     updateDetail();
-    byId('feature').textContent = features[index];
     if (!dialog.open) dialog.showModal();
     redraw();
   }

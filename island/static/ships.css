@@ -34,7 +34,7 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
 #detail:active { cursor:grabbing }
 #prev,#next { font-size:26px; line-height:1; width:48px }
 .ship-detail h2 { margin:0; font-size:1.35rem }
-#feature { font-size:.96rem; color:#d6e8ed; padding:14px 0 20px; word-break:keep-all }
+.ship-detail>.line:last-child { margin-top:16px }
 @media(max-width:880px){ #fleet { grid-template-columns:repeat(3,minmax(0,1fr)) } }
 @media(max-width:590px){
   #fleet { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -59,8 +59,16 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
   content:"내 배";position:absolute;right:9px;top:7px;background:var(--mint);color:#063e42;
   font-size:11px;font-weight:700;border-radius:9px;padding:1px 7px
 }
-@media(max-height:510px){
+@media(max-height:690px){
   .ship-detail { padding:8px 12px }
-  .ship-detail #detail { width:min(100%,42vh) }
-  #feature { font-size:13px;padding:5px 0 }
+}
+@media(max-height:560px) and (min-width:560px) {
+  .ship-detail[open] {
+    display:grid;grid-template-columns:44% minmax(0,1fr);grid-template-rows:auto 1fr 1fr;
+    gap:4px 16px;width:min(94vw,880px);padding:10px 16px
+  }
+  .ship-detail>.line:first-child { grid-column:1/-1 }
+  .ship-detail #detail { grid-column:1;grid-row:2/4;width:min(100%,72vh);align-self:center }
+  .ship-detail #detail+.line { align-self:end }
+  .ship-detail>.line:last-child { align-self:start }
 }

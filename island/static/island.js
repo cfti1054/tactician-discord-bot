@@ -216,7 +216,9 @@ function measurePanels(){
     .map(r=>({x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height}));
   // The expanded logbook repels labels, but never reframes the map.
   const width=root.clientWidth,height=root.clientHeight;
-  mapInsetX=Math.min(width*.08,width-ui('in').getBoundingClientRect().left);
+  // Reserve one control at the edge, independent of the horizontal toolbar's labels.
+  const edgeButton=ui('me').getBoundingClientRect();
+  mapInsetX=Math.min(width*.08,width-edgeButton.right+edgeButton.height);
   mapInsetY=Math.min(height*.34,root.querySelector('.brand-block').getBoundingClientRect().bottom
     +height-logButton.getBoundingClientRect().top);
 }
