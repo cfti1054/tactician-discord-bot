@@ -305,7 +305,7 @@ class ActivityStore:
         return set(self.data.get(str(guild_id), {}).get(ISLAND_HIDDEN_KEY, []))
 
     async def set_island_hidden(self, guild_id: int, channel_id: int, hidden: bool) -> None:
-        """자동 감지한 진입 채널을 기억하고, 채널 삭제 시 기록을 지운다."""
+        """섬을 만들지 않을 채널(명령어 지정·자동 감지한 진입 채널)을 저장하거나 지운다."""
         ids = self.hidden_island_channels(guild_id)
         key = str(channel_id)
         if (key in ids) == hidden:
@@ -1093,15 +1093,38 @@ class ActivityTracker(commands.Cog):
         embed = discord.Embed(
             title="⛵ 먼종별 아일랜드",
             description=(
-                "공개 음성 채널에 들어가면 그 섬에 내 배가 정박해요.\n"
+                "음성 채널에 들어가면 그 섬에 내 배가 정박해요.\n"
                 "누적 음성 시간에 따라 나룻배부터 별빛 기함까지 20단계로 성장해요.\n\n"
-                "-# 24시간 동안 유효한 개인 링크입니다. 내게 보이는 채널과 접속자가 표시되니 공유하지 마세요."
+                "-# 24시간 동안 유효한 개인 링크입니다. 비공개 채널과 접속자도 표시되니 공유하지 마세요."
             ),
             color=discord.Color.teal(),
         )
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="먼종별 아일랜드 열기", emoji="⚓", url=url))
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+    @app_commands.command(name="아일랜드제외", description="아일랜드에서 섬을 만들지 않을 음성 채널을 지정합니다.")
+    @app_commands.rename(channel="채널")
+    @app_commands.describe(channel="섬을 만들지 않을 음성 채널")
+    @app_commands.default_permissions(manage_guild=True)
+    async def island_exclude(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.VoiceChannel,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None or not self._should_track(guild.id):
+            await interaction.response.send_message("❌ 이 서버에서는 사용할 수 없습니다.", ephemeral=True)
+            return
+
+        if str(channel.id) in self.store.hidden_island_channels(guild.id):
+            await interaction.response.send_message(f"{channel.mention}: 이미 제외한 채널입니다.", ephemeral=True)
+            return
+        await self.store.set_island_hidden(guild.id, channel.id, True)
+        await interaction.response.send_message(
+            f"✅ {channel.mention} (`{channel.id}`): 섬을 만들지 않습니다. 열려 있는 지도에는 잠시 뒤 반영됩니다.",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="활동통계", description="서버 전체 활동 통계를 CSV로 내보냅니다.")
     @app_commands.default_permissions(manage_guild=True)

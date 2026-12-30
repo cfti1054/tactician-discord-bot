@@ -1,4 +1,4 @@
-"""요청 멤버에게 보이는 공개 음성 채널과 정박한 배의 현재 상태."""
+"""서버의 음성 채널 섬과 정박한 배의 현재 상태."""
 
 import asyncio
 import os
@@ -109,14 +109,11 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
             "stream": bool(voice and voice.self_stream),
         }
 
-    # 비공개 방에 있는 본인에게는 위치와 음성 상태 없이 선박 성장만 보여 준다.
+    # 제외한 채널에 있는 본인에게는 위치와 음성 상태 없이 선박 성장만 보여 준다.
     members[user_id] = ship(viewer, None, live_seconds(viewer))
     hidden = tracker.store.hidden_island_channels(guild_id)
     for channel in guild.voice_channels:
-        # 관리자나 예외 역할도 비공개 채널의 섬과 접속자를 볼 수 없다.
-        if (not channel.permissions_for(guild.default_role).view_channel
-                or not channel.permissions_for(viewer).view_channel):
-            continue
+        # 채널 권한은 보지 않는다. 섬을 만들지 않을 채널은 /아일랜드제외로 지정한다.
         channel_id = str(channel.id)
         if channel_id in hidden:
             channel_id = None
