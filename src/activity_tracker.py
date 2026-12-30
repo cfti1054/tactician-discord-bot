@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
-from garden_link import garden_link
+from island_link import island_link, island_secret
 
 from activity_board import (
     BOARD_DEBOUNCE_SECONDS,
@@ -26,6 +26,7 @@ from activity_board import (
     SECTION_TODAY,
     SECTION_TOTAL,
     SECTIONS,
+    BoardIslandButton,
     BoardMonthSelect,
     BoardPageButton,
     BoardRefreshButton,
@@ -63,12 +64,12 @@ MUTE_FIELDS = {
 }
 TRACKED_FIELDS = ATTENDANCE_FIELDS + tuple(MUTE_FIELDS)
 GUILD_NAME_KEY = "_guild_name"
+ISLAND_HIDDEN_KEY = "_island_hidden_channel_ids"
+ISLAND_CREATION_WINDOW = 5.0  # 진입 → 새 방 생성 → 첫 이동까지의 최대 초
 USER_NAME_KEY = "_user_name"
 # 서버 소속 정보 (API의 in_guild·role_ids로 나감). "_"로 시작해야 날짜 키로 읽히지 않는다.
 IN_GUILD_KEY = "_in_guild"  # 지금 서버에 있으면 true, 나갔으면 false
 ROLE_IDS_KEY = "_role_ids"  # @everyone 제외 역할 ID 문자열 목록, 서버에 없으면 []
-# 나무 정원 진행 상태: {"choices": [소재...], "collected": {"date", "voice", "chat", "attend"}}
-GARDEN_KEY = "_garden"
 
 
 def is_user_id_key(key: str) -> bool:
@@ -142,8 +143,10 @@ class ActivityStore:
         self.filepath = filepath
         self.data: dict = {}
         self.lock = asyncio.Lock()
+        self._voice_totals: dict[int, dict[int, int]] = {}
 
     def load(self) -> None:
+        self._voice_totals.clear()
         if not os.path.exists(self.filepath):
             self.data = {}
             return
@@ -204,20 +207,14 @@ class ActivityStore:
             [str(r) for r in role_ids] if isinstance(role_ids, list) else [],
         )
 
-    def get_garden(self, guild_id: int, user_id: int) -> dict:
-        """저장된 나무 정원 진행 상태. 없으면 {}."""
-        user_data = self.data.get(str(guild_id), {}).get(str(user_id), {})
-        garden = user_data.get(GARDEN_KEY) if isinstance(user_data, dict) else None
-        return dict(garden) if isinstance(garden, dict) else {}
-
-    async def set_garden(self, guild_id: int, user_id: int, garden: dict) -> bool:
-        """활동 기록이 있는 멤버의 정원 상태를 저장한다. 기록이 없으면 False."""
-        user_data = self.data.get(str(guild_id), {}).get(str(user_id))
-        if not isinstance(user_data, dict):
-            return False
-        user_data[GARDEN_KEY] = garden
-        await self.save()
-        return True
+    def voice_totals(self, guild_id: int) -> dict[int, int]:
+        """지도 조회마다 전체 날짜를 순회하지 않도록 완료된 음성 기록을 캐시한다."""
+        if guild_id not in self._voice_totals:
+            self._voice_totals[guild_id] = {
+                int(uid): sum(day.get("voice_seconds", 0) for day in filter_daily_stats(user).values())
+                for uid, user in self.get_guild_stats(guild_id).items()
+            }
+        return self._voice_totals[guild_id].copy()
 
     def _day_stats(self, guild_id: int, user_id: int, date_key: str) -> dict:
         guild_key = str(guild_id)
@@ -242,6 +239,8 @@ class ActivityStore:
         self._update_names(guild_id, guild_name, user_id, user_name)
         day_stats = self._day_stats(guild_id, user_id, date_key or today_key())
         day_stats[field] += amount
+        if field == "voice_seconds":
+            self._voice_totals.pop(guild_id, None)
         await self.save()
 
     async def add_seconds(
@@ -260,6 +259,9 @@ class ActivityStore:
                 continue
             day_stats = self._day_stats(guild_id, user_id, date_key)
             day_stats[field] += seconds
+            if field == "voice_seconds" and guild_id in self._voice_totals:
+                totals = self._voice_totals[guild_id]
+                totals[user_id] = totals.get(user_id, 0) + seconds
         await self.save()
 
     async def add_voice_seconds(
@@ -298,6 +300,26 @@ class ActivityStore:
 
     def has_guild(self, guild_id: int) -> bool:
         return str(guild_id) in self.data
+
+    def hidden_island_channels(self, guild_id: int) -> set[str]:
+        return set(self.data.get(str(guild_id), {}).get(ISLAND_HIDDEN_KEY, []))
+
+    async def set_island_hidden(self, guild_id: int, channel_id: int, hidden: bool) -> None:
+        """자동 감지한 진입 채널을 기억하고, 채널 삭제 시 기록을 지운다."""
+        ids = self.hidden_island_channels(guild_id)
+        key = str(channel_id)
+        if (key in ids) == hidden:
+            return
+        if hidden:
+            ids.add(key)
+        else:
+            ids.remove(key)
+        guild_data = self.data.setdefault(str(guild_id), {})
+        if ids:
+            guild_data[ISLAND_HIDDEN_KEY] = sorted(ids)
+        else:
+            guild_data.pop(ISLAND_HIDDEN_KEY, None)
+        await self.save()
 
     def get_board(self, guild_id: int) -> Optional[dict]:
         board = self.data.get(str(guild_id), {}).get(BOARD_KEY)
@@ -424,6 +446,9 @@ class ActivityTracker(commands.Cog):
         self.guild_id = int(guild_id) if guild_id else None
         self.store = ActivityStore()
         self.voice_sessions: dict[tuple[int, int], datetime] = {}
+        # 재접속 시 복구하는 음성 시간과 구분해 실제로 관찰한 입장·생성 이벤트만 비교한다.
+        self._island_arrivals: dict[tuple[int, int], tuple[int, float]] = {}
+        self._new_voice_channels: dict[tuple[int, int], float] = {}
         # (guild_id, user_id, field) → 음소거 시작 시각
         self.mute_sessions: dict[tuple[int, int, str], datetime] = {}
         # 활동 현황판 (guild_id 기준)
@@ -438,18 +463,20 @@ class ActivityTracker(commands.Cog):
 
     async def cog_load(self) -> None:
         self.store.load()
-        self.bot.add_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect)
+        self.bot.add_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect, BoardIslandButton)
         self.board_ticker.start()
         print(f"활동 집계 모듈 로드 완료 (저장 경로: {self.store.filepath})")
 
     async def cog_unload(self) -> None:
         self.board_ticker.cancel()
-        self.bot.remove_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect)
+        self.bot.remove_dynamic_items(BoardRefreshButton, BoardPageButton, BoardMonthSelect, BoardIslandButton)
         for task in self._board_tasks.values():
             task.cancel()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
+        self._island_arrivals.clear()
+        self._new_voice_channels.clear()
         synced = 0
         for guild in self.bot.guilds:
             if not self._should_track(guild.id):
@@ -537,8 +564,10 @@ class ActivityTracker(commands.Cog):
             "voice_joins",
         )
 
-    async def _record_voice_leave(self, member: discord.Member, joined_at: datetime) -> None:
-        seconds_by_day = distribute_seconds(joined_at, datetime.now(KST))
+    async def _record_voice_leave(
+        self, member: discord.Member, joined_at: datetime, left_at: datetime
+    ) -> None:
+        seconds_by_day = distribute_seconds(joined_at, left_at)
         await self.store.add_voice_seconds(
             member.guild.id,
             member.id,
@@ -546,6 +575,48 @@ class ActivityTracker(commands.Cog):
             guild_name=member.guild.name,
             user_name=member.display_name,
         )
+
+    @commands.Cog.listener()
+    async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> None:
+        if not isinstance(channel, discord.VoiceChannel) or not self._should_track(channel.guild.id):
+            return
+        now = time.monotonic()
+        self._new_voice_channels = {
+            key: created for key, created in self._new_voice_channels.items()
+            if now - created <= ISLAND_CREATION_WINDOW
+        }
+        self._new_voice_channels[(channel.guild.id, channel.id)] = now
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
+        if not isinstance(channel, discord.VoiceChannel) or not self._should_track(channel.guild.id):
+            return
+        self._new_voice_channels.pop((channel.guild.id, channel.id), None)
+        await self.store.set_island_hidden(channel.guild.id, channel.id, False)
+
+    def _island_creator(self, member: discord.Member, source, destination) -> Optional[int]:
+        """같은 사람이 진입 직후 같은 카테고리에 생긴 새 방으로 옮겨진 경우만 감지한다."""
+        key = (member.guild.id, member.id)
+        arrival = self._island_arrivals.pop(key, None)
+        if not isinstance(destination, discord.VoiceChannel):
+            return None
+
+        now = time.monotonic()
+        # 새 방에 처음 들어간 사람에 한해서만 진입 채널을 추정한다.
+        created = self._new_voice_channels.pop((member.guild.id, destination.id), None)
+        if destination.category_id is None:
+            return None
+        self._island_arrivals[key] = (destination.id, now)
+        if arrival is None or created is None or not isinstance(source, discord.VoiceChannel):
+            return None
+        channel_id, joined = arrival
+        if channel_id != source.id or source.category_id != destination.category_id:
+            return None
+        if created < joined or now - joined > ISLAND_CREATION_WINDOW:
+            return None
+        if any(not other.bot and other.id != member.id for other in source.members):
+            return None
+        return source.id
 
     @commands.Cog.listener()
     async def on_voice_state_update(
@@ -559,19 +630,18 @@ class ActivityTracker(commands.Cog):
 
         session_key = (member.guild.id, member.id)
 
-        if before.channel is None and after.channel is not None:
-            self.voice_sessions[session_key] = datetime.now(KST)
-            await self._record_voice_join(member)
-        elif before.channel is not None and after.channel is None:
+        if before.channel != after.channel:
+            creator = self._island_creator(member, before.channel, after.channel)
+            now = datetime.now(KST)
             joined_at = self.voice_sessions.pop(session_key, None)
-            if joined_at is not None:
-                await self._record_voice_leave(member, joined_at)
-        elif before.channel is not None and after.channel is not None and before.channel != after.channel:
-            joined_at = self.voice_sessions.get(session_key)
-            if joined_at is not None:
-                await self._record_voice_leave(member, joined_at)
-            self.voice_sessions[session_key] = datetime.now(KST)
-            await self._record_voice_join(member)
+            if after.channel is not None:
+                self.voice_sessions[session_key] = now
+            if before.channel is not None and joined_at is not None:
+                await self._record_voice_leave(member, joined_at, now)
+            if after.channel is not None:
+                await self._record_voice_join(member)
+            if creator is not None:
+                await self.store.set_island_hidden(member.guild.id, creator, True)
 
         # 음소거 토글·입장·퇴장 모두 여기서 처리 (채널 이동은 음소거 구간을 끊지 않음)
         await self._sync_mute(member, after)
@@ -645,25 +715,6 @@ class ActivityTracker(commands.Cog):
             if seconds > 0:
                 live[str(user_id)] = seconds
         return live
-
-    def garden_days(self, guild_id: int, user_id: int, now: Optional[datetime] = None) -> list:
-        """정원용 날짜별 기록 (오래된 날부터). 오늘 칸에는 아직 음성 채널에 있는 시간도 더한다."""
-        now = now or datetime.now(KST)
-        today = today_key(now)
-        daily = self.store.get_user_stats(guild_id, user_id)
-        rows = {
-            date_key: {"date": date_key, **{field: int(day.get(field, 0)) for field in TRACKED_FIELDS}}
-            for date_key, day in daily.items()
-            if isinstance(day, dict)
-        }
-        row = rows.setdefault(today, {"date": today, **{field: 0 for field in TRACKED_FIELDS}})
-        live_voice = self._live_voice_seconds(guild_id, now).get(str(user_id), 0)
-        if live_voice:
-            row["voice_seconds"] += live_voice
-            row["voice_joins"] = max(row["voice_joins"], 1)
-        since = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        row["user_voice_mute"] += self._live_mute_seconds(guild_id, now, since).get(str(user_id), 0)
-        return [rows[key] for key in sorted(rows)]
 
     def _name_of(self, guild: discord.Guild):
         def name_of(user_id: str) -> str:
@@ -766,6 +817,29 @@ class ActivityTracker(commands.Cog):
     def _button_guild_ok(self, interaction: discord.Interaction) -> bool:
         guild = interaction.guild
         return guild is not None and self._should_track(guild.id) and self.store.get_board(guild.id) is not None
+
+    def can_enter_island(self, member: discord.Member) -> bool:
+        roles = getattr(self.bot, "command_roles", None)
+        return roles is None or roles.can_use("아일랜드", member)
+
+    async def handle_board_island(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        board = self.store.get_board(guild.id) if guild and self._should_track(guild.id) else None
+        if not board or not interaction.message or board.get("message_id") != str(interaction.message.id):
+            await interaction.response.send_message("현재 사용 중인 활동 현황판에서 입장해 주세요.", ephemeral=True)
+            return
+        if not self.can_enter_island(interaction.user):
+            await interaction.response.send_message("아일랜드는 지정된 역할만 이용할 수 있습니다.", ephemeral=True)
+            return
+        # 활동 실행은 최초 응답이어야 한다. 공유 현황판에는 개인 링크를 넣지 않는다.
+        if os.getenv("DISCORD_CLIENT_SECRET", "").strip() and island_secret():
+            try:
+                await interaction.response.launch_activity()
+                return
+            except discord.HTTPException:
+                if interaction.response.is_done():
+                    return
+        await self._send_island_link(interaction)
 
     async def handle_board_page(self, interaction: discord.Interaction, section: str, step: int) -> None:
         """순위 박스 ◀ ▶: 현황판 메시지 자체의 페이지를 넘긴다 (모두에게 같은 페이지)."""
@@ -881,7 +955,7 @@ class ActivityTracker(commands.Cog):
     async def _before_board_ticker(self) -> None:
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="활동현황채널", description="오늘의 활동·오늘 순위·전체 통계 순위를 실시간으로 보여 줄 채널을 지정합니다.")
+    @app_commands.command(name="활동현황채널", description="활동·순위와 먼종별 아일랜드 입장 버튼을 보여 줄 채널을 지정합니다.")
     @app_commands.rename(channel="채널")
     @app_commands.describe(channel="현황 채널 (비우면 자동 갱신을 끕니다)")
     @app_commands.default_permissions(manage_guild=True)
@@ -1000,30 +1074,33 @@ class ActivityTracker(commands.Cog):
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="정원", description="내 디스코드 활동으로 자라는 나무 정원 링크를 받습니다.")
-    async def garden(self, interaction: discord.Interaction):
+    @app_commands.command(name="아일랜드", description="먼종별 아일랜드에서 음성 채널 섬과 내 선박을 확인합니다.")
+    async def island(self, interaction: discord.Interaction):
+        await self._send_island_link(interaction)
+
+    async def _send_island_link(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             await interaction.response.send_message("❌ 서버에서만 사용할 수 있습니다.", ephemeral=True)
             return
-        url = garden_link(interaction.guild.id, interaction.user.id)
+        url = island_link(interaction.guild.id, interaction.user.id)
         if url is None:
             await interaction.response.send_message(
-                "❌ 정원 주소를 만들 수 없습니다. 운영자가 `GARDEN_SECRET`(또는 `API_KEY`)과 "
-                "정원 서비스 주소(`GARDEN_URL`)를 설정해야 합니다.",
+                "❌ 아일랜드 주소를 만들 수 없습니다. 운영자가 `ISLAND_SECRET`(또는 `API_KEY`)과 "
+                "아일랜드 서비스 주소(`ISLAND_URL`)를 설정해야 합니다.",
                 ephemeral=True,
             )
             return
         embed = discord.Embed(
-            title="🌳 나의 나무 정원",
+            title="⛵ 먼종별 아일랜드",
             description=(
-                "음성 채널 접속 시간과 채팅으로 경험치를 모아 나무를 키웁니다.\n"
-                "씨앗 → 새싹 → 잎새 → 가지 → 나무 → 열매나무까지 키우면 트로피를 받아요.\n\n"
-                "-# 이 링크는 본인 전용입니다. 다른 사람에게 보내면 내 활동 기록을 볼 수 있어요."
+                "공개 음성 채널에 들어가면 그 섬에 내 배가 정박해요.\n"
+                "누적 음성 시간에 따라 나룻배부터 별빛 기함까지 20단계로 성장해요.\n\n"
+                "-# 24시간 동안 유효한 개인 링크입니다. 내게 보이는 채널과 접속자가 표시되니 공유하지 마세요."
             ),
-            color=discord.Color.green(),
+            color=discord.Color.teal(),
         )
         view = discord.ui.View()
-        view.add_item(discord.ui.Button(label="내 정원 열기", emoji="🌱", url=url))
+        view.add_item(discord.ui.Button(label="먼종별 아일랜드 열기", emoji="⚓", url=url))
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(name="활동통계", description="서버 전체 활동 통계를 CSV로 내보냅니다.")
