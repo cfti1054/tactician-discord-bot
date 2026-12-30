@@ -2,7 +2,6 @@ const harborUrl = new URL(document.currentScript.dataset.harborSrc, document.cur
 
 function mountShipCatalogue(catalogue) {
   'use strict';
-  if (catalogue.querySelector('#fleet')) return;
   const { levels, ranks } = IslandModels;
   catalogue.innerHTML = `
   <header>
@@ -23,13 +22,17 @@ function mountShipCatalogue(catalogue) {
   <template id="card">
     <button class="ship" type="button" aria-haspopup="dialog">
       <span class="level"></span>
+      <svg class="ship-lock" viewBox="0 0 24 24" role="img" aria-label="잠김">
+        <rect x="5" y="10" width="14" height="11" rx="3"/>
+        <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+      </svg>
       <canvas width="480" height="446" aria-hidden="true"></canvas>
       <strong></strong>
       <span class="hours"></span>
     </button>
   </template>
 
-<dialog class="ship-detail" aria-labelledby="ship-title">
+<dialog class="ship-detail" aria-labelledby="ship-title" aria-describedby="requirement">
   <div class="line">
     <span id="rank" class="level"></span>
     <button class="btn btn-ghost" id="close" aria-label="닫기">닫기 ×</button>
@@ -39,7 +42,7 @@ function mountShipCatalogue(catalogue) {
     <button class="btn" id="prev" aria-label="이전 선박">‹</button>
     <div>
       <h2 id="ship-title" aria-live="polite"></h2>
-      <p class="hours" id="requirement"></p>
+      <p class="hours" id="requirement" aria-live="polite"></p>
     </div>
     <button class="btn" id="next" aria-label="다음 선박">›</button>
   </div>
@@ -64,10 +67,20 @@ function mountShipCatalogue(catalogue) {
     '두 돛대에 사각 돛을 달고 뱃머리에 삼각 돛을 더했어요.',
     '세 번째 돛대와 뱃머리의 긴 활대가 더해져요.',
     '금빛 테두리를 두르고 양쪽에 대포를 네 문씩 실었어요.',
-    '돛마다 금빛 테두리를 두르고 맨 위 돛을 한 가지 색으로 물들였어요.',
-    '가운데 돛대가 높아지고 꼭대기에 금빛 장식이 생겨요.',
-    '바닷빛으로 빛나는 돛과 어두운 선체가 특징이에요. 유령선의 색상은 고정돼요.',
-    '돛 대신 기낭을 달아 물 위로 떠올라요.'
+    '왕실의 문장을 수놓은 돛과 금빛 난간을 갖췄어요.',
+    '높은 돛대 아래 별 문양을 새긴 돛이 펼쳐져요.',
+    '어두운 선체 위로 찢어진 돛이 바닷빛을 내요.',
+    '줄무늬 기낭과 한 쌍의 황동 엔진으로 바다 위를 날아요.',
+    '가로 활대를 촘촘히 엮은 부채꼴 돛이 바람을 받아요.',
+    '철갑 지붕 아래 노를 젓고 용머리가 뱃길을 열어요.',
+    '뱃머리에 용을 새기고 양옆으로 둥근 방패를 걸었어요.',
+    '돛 대신 증기 기관과 커다란 외륜으로 항해해요.',
+    '두꺼운 장갑과 얼음을 가르는 튼튼한 뱃머리가 특징이에요.',
+    '황금빛 불사조가 날개를 펼치고 불꽃을 닮은 돛이 솟아올라요.',
+    '갑판에 나무가 뿌리를 내리고 잎사귀 사이로 작은 성소가 보여요.',
+    '초승달과 별이 새겨진 밤빛 돛을 따라 항해해요.',
+    '검은 용의 뿔과 날개가 보랏빛 돛을 감싸요.',
+    '별을 품은 황금 고리와 상아색 날개를 달고 바다 위를 날아요.'
   ];
 
   const homeAngle = .28;
@@ -78,15 +91,22 @@ function mountShipCatalogue(catalogue) {
     draw(detail, index, angle, pitch, paint);
   }
   function redrawCards() {
-    cards.forEach((canvas,i) => draw(canvas, i, homeAngle, i === 0 ? .62 : homePitch, paint));
+    cards.forEach((card,i) => draw(card.querySelector('canvas'), i, homeAngle, i === 0 ? .62 : homePitch, paint));
   }
   const label = i => 'LV. '+String(i+1).padStart(2,'0');
   const requirement = i => i===0 ? '기본 지급' : levels[i].toLocaleString('ko-KR')+'시간';
+  let myLevel = null;
+  const isLocked = i => myLevel !== null && i >= myLevel;
+  function updateDetail() {
+    const locked = isLocked(index);
+    dialog.classList.toggle('locked', locked);
+    byId('requirement').textContent = locked ? '누적 '+requirement(index)+'에 열려요' : requirement(index);
+  }
   function show(i) {
     index = (i+levels.length)%levels.length;
     byId('rank').textContent = label(index);
     byId('ship-title').textContent = ranks[index];
-    byId('requirement').textContent = requirement(index);
+    updateDetail();
     byId('feature').textContent = features[index];
     if (!dialog.open) dialog.showModal();
     redraw();
@@ -99,7 +119,7 @@ function mountShipCatalogue(catalogue) {
     button.querySelector('.hours').textContent = requirement(i);
     button.onclick = () => show(i);
     byId('fleet').append(button);
-    return button.querySelector('canvas');
+    return button;
   });
   for (const [name,color] of colors) {
     const button = document.createElement('button');
@@ -122,7 +142,7 @@ function mountShipCatalogue(catalogue) {
       const {createShipPreview} = await import(harborUrl.href);
       draw = await createShipPreview();
       redrawCards();
-      for (const card of byId('fleet').children) card.disabled = false;
+      for (const card of cards) card.disabled = false;
       status.hidden = true;
     } catch {
       draw = null;
@@ -169,6 +189,16 @@ function mountShipCatalogue(catalogue) {
     if (!delta[event.key]) return;
     event.preventDefault();
     rotateBy(...delta[event.key]);
+  };
+  return function setLevel(level) {
+    if (myLevel === level) return;
+    myLevel = level;
+    cards.forEach((card,i) => {
+      card.classList.toggle('locked', isLocked(i));
+      if (i+1 === level) card.setAttribute('aria-current','true');
+      else card.removeAttribute('aria-current');
+    });
+    if (dialog.open) updateDetail();
   };
 }
 

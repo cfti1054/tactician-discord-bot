@@ -64,6 +64,8 @@ MUTE_FIELDS = {
 }
 TRACKED_FIELDS = ATTENDANCE_FIELDS + tuple(MUTE_FIELDS)
 GUILD_NAME_KEY = "_guild_name"
+ISLAND_HIDDEN_KEY = "_island_hidden_channel_ids"
+ISLAND_CREATION_WINDOW = 5.0  # 진입 → 새 방 생성 → 첫 이동까지의 최대 초
 USER_NAME_KEY = "_user_name"
 # 서버 소속 정보 (API의 in_guild·role_ids로 나감). "_"로 시작해야 날짜 키로 읽히지 않는다.
 IN_GUILD_KEY = "_in_guild"  # 지금 서버에 있으면 true, 나갔으면 false
@@ -299,6 +301,26 @@ class ActivityStore:
     def has_guild(self, guild_id: int) -> bool:
         return str(guild_id) in self.data
 
+    def hidden_island_channels(self, guild_id: int) -> set[str]:
+        return set(self.data.get(str(guild_id), {}).get(ISLAND_HIDDEN_KEY, []))
+
+    async def set_island_hidden(self, guild_id: int, channel_id: int, hidden: bool) -> None:
+        """자동 감지한 진입 채널을 기억하고, 채널 삭제 시 기록을 지운다."""
+        ids = self.hidden_island_channels(guild_id)
+        key = str(channel_id)
+        if (key in ids) == hidden:
+            return
+        if hidden:
+            ids.add(key)
+        else:
+            ids.remove(key)
+        guild_data = self.data.setdefault(str(guild_id), {})
+        if ids:
+            guild_data[ISLAND_HIDDEN_KEY] = sorted(ids)
+        else:
+            guild_data.pop(ISLAND_HIDDEN_KEY, None)
+        await self.save()
+
     def get_board(self, guild_id: int) -> Optional[dict]:
         board = self.data.get(str(guild_id), {}).get(BOARD_KEY)
         return board if isinstance(board, dict) and board.get("channel_id") else None
@@ -424,6 +446,9 @@ class ActivityTracker(commands.Cog):
         self.guild_id = int(guild_id) if guild_id else None
         self.store = ActivityStore()
         self.voice_sessions: dict[tuple[int, int], datetime] = {}
+        # 재접속 시 복구하는 음성 시간과 구분해 실제로 관찰한 입장·생성 이벤트만 비교한다.
+        self._island_arrivals: dict[tuple[int, int], tuple[int, float]] = {}
+        self._new_voice_channels: dict[tuple[int, int], float] = {}
         # (guild_id, user_id, field) → 음소거 시작 시각
         self.mute_sessions: dict[tuple[int, int, str], datetime] = {}
         # 활동 현황판 (guild_id 기준)
@@ -450,6 +475,8 @@ class ActivityTracker(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
+        self._island_arrivals.clear()
+        self._new_voice_channels.clear()
         synced = 0
         for guild in self.bot.guilds:
             if not self._should_track(guild.id):
@@ -550,6 +577,48 @@ class ActivityTracker(commands.Cog):
         )
 
     @commands.Cog.listener()
+    async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> None:
+        if not isinstance(channel, discord.VoiceChannel) or not self._should_track(channel.guild.id):
+            return
+        now = time.monotonic()
+        self._new_voice_channels = {
+            key: created for key, created in self._new_voice_channels.items()
+            if now - created <= ISLAND_CREATION_WINDOW
+        }
+        self._new_voice_channels[(channel.guild.id, channel.id)] = now
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
+        if not isinstance(channel, discord.VoiceChannel) or not self._should_track(channel.guild.id):
+            return
+        self._new_voice_channels.pop((channel.guild.id, channel.id), None)
+        await self.store.set_island_hidden(channel.guild.id, channel.id, False)
+
+    def _island_creator(self, member: discord.Member, source, destination) -> Optional[int]:
+        """같은 사람이 진입 직후 같은 카테고리에 생긴 새 방으로 옮겨진 경우만 감지한다."""
+        key = (member.guild.id, member.id)
+        arrival = self._island_arrivals.pop(key, None)
+        if not isinstance(destination, discord.VoiceChannel):
+            return None
+
+        now = time.monotonic()
+        # 새 방에 처음 들어간 사람에 한해서만 진입 채널을 추정한다.
+        created = self._new_voice_channels.pop((member.guild.id, destination.id), None)
+        if destination.category_id is None:
+            return None
+        self._island_arrivals[key] = (destination.id, now)
+        if arrival is None or created is None or not isinstance(source, discord.VoiceChannel):
+            return None
+        channel_id, joined = arrival
+        if channel_id != source.id or source.category_id != destination.category_id:
+            return None
+        if created < joined or now - joined > ISLAND_CREATION_WINDOW:
+            return None
+        if any(not other.bot and other.id != member.id for other in source.members):
+            return None
+        return source.id
+
+    @commands.Cog.listener()
     async def on_voice_state_update(
         self,
         member: discord.Member,
@@ -562,6 +631,7 @@ class ActivityTracker(commands.Cog):
         session_key = (member.guild.id, member.id)
 
         if before.channel != after.channel:
+            creator = self._island_creator(member, before.channel, after.channel)
             now = datetime.now(KST)
             joined_at = self.voice_sessions.pop(session_key, None)
             if after.channel is not None:
@@ -570,6 +640,8 @@ class ActivityTracker(commands.Cog):
                 await self._record_voice_leave(member, joined_at, now)
             if after.channel is not None:
                 await self._record_voice_join(member)
+            if creator is not None:
+                await self.store.set_island_hidden(member.guild.id, creator, True)
 
         # 음소거 토글·입장·퇴장 모두 여기서 처리 (채널 이동은 음소거 구간을 끊지 않음)
         await self._sync_mute(member, after)
@@ -1021,8 +1093,8 @@ class ActivityTracker(commands.Cog):
         embed = discord.Embed(
             title="⛵ 먼종별 아일랜드",
             description=(
-                "음성 채널에 들어가면 그 섬에 내 배가 정박해요.\n"
-                "누적 음성 시간에 따라 나룻배부터 천공선까지 10단계로 성장해요.\n\n"
+                "공개 음성 채널에 들어가면 그 섬에 내 배가 정박해요.\n"
+                "누적 음성 시간에 따라 나룻배부터 별빛 기함까지 20단계로 성장해요.\n\n"
                 "-# 24시간 동안 유효한 개인 링크입니다. 내게 보이는 채널과 접속자가 표시되니 공유하지 마세요."
             ),
             color=discord.Color.teal(),

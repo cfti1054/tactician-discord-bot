@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
-const {levels,ranks}=IslandModels;
-const {sitesFor,reefsFor,berth,passage}=IslandNavigation;
+const {levels,ranks,airborne}=IslandModels;
+const {sitesFor,reefsFor,berth}=IslandNavigation;
 const {sin,cos,abs,PI,hypot,exp}=Math;
 const tau=PI*2, clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const root=document.getElementById('mjb-islands');
@@ -53,7 +53,7 @@ function channelList(){
   if(key===lastList)return;
   lastList=key;
   list.replaceChildren();
-  if(!items.length)list.textContent='볼 수 있는 음성 채널이 없어요.';
+  if(!items.length)list.textContent='표시할 공개 음성 채널이 없어요.';
   items.forEach(([,name,members],i)=>{
     const button=document.createElement('button'),names=document.createElement('small');
     button.textContent=name+' · '+members.length+'명';
@@ -63,14 +63,10 @@ function channelList(){
     list.append(button);
   });
 }
-function markMyShip(){
-  ui('guide').querySelectorAll('.ship').forEach((card,i)=>{
-    if(i+1===state.me.level)card.setAttribute('aria-current','true');
-    else card.removeAttribute('aria-current');
-  });
-}
+let setCatalogueLevel;
 function display(){
   const m=state.byId.get(follow)||state.me;
+  const trip=fleet.get(m.id)?.trip;
   const level=m.level-1,next=levels[level+1],port=state.rooms[focus],room=state.rooms[m.room];
   ui('mode').textContent=state.guild;
   ui('population').textContent='음성 채널 '+(sites.length-1)+'개 · '+fleet.size+'명 접속';
@@ -83,20 +79,21 @@ function display(){
   const stage=state.serverHours>=3000?'해양 왕국':state.serverHours>=1000?'무역 도시':'항구 마을';
   ui('news').textContent=focus===WRECK?'외해의 난파선 · 바다를 눌러 복귀':
     focus===0?'본섬 · '+stage+' · '+format(state.serverHours):
-    port&&!follow?port.name+' · '+port.members.length+'명 정박 중':
+    port&&!follow?port.name+' · '+port.members.length+(port.members.some(p=>fleet.get(p.id)?.trip?.arrival)?'명 접속':'명 정박 중'):
+    room&&trip?(trip.arrival?room.name+' · 입항 중':'항해 중 → '+room.name):
     room?room.name+'에 정박 중'+(m.muted?' · 음소거':'')+(m.stream?' · 방송 중':''):
-    '음성 채널에 접속하면 내 배가 나타나요.';
+    '공개 음성 채널에 접속하면 내 배가 나타나요.';
   for(const id of ['mode','title','hours','news'])ui(id).title=ui(id).textContent;
   if(ui('ports').open)channelList();
-  if(ui('guide').open)markMyShip();
+  if(ui('guide').open)setCatalogueLevel(state.me.level);
 }
 for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','settings']]){
   const drawer=ui(panel);
   ui(button).onclick=()=>{
     if(panel==='ports')channelList();
     if(panel==='guide'){
-      mountShipCatalogue(drawer.querySelector('.catalogue'));
-      markMyShip();
+      setCatalogueLevel??=mountShipCatalogue(drawer.querySelector('.catalogue'));
+      setCatalogueLevel(state.me.level);
     }
     drawer.showModal();
   };
@@ -166,7 +163,6 @@ function layout(){
   sites=sitesFor(state.rooms.length-1,portrait);
   wreck=reefsFor(sites).find(reef=>reef.wreck);
   populate();
-  for(const ship of fleet.values())ship.trip=null;
   targets=[];
 }
 function resize(){
@@ -174,7 +170,11 @@ function resize(){
   w=Math.max(1,canvas.clientWidth);h=Math.max(1,canvas.clientHeight);
   if(portrait!==(w/h<.86)){
     layout();
-    for(const ship of fleet.values())ship.berth=berth(sites[ship.user.room],ship.user.slot);
+    for(const ship of fleet.values()){
+      ship.berth=berth(sites[ship.user.room],ship.user.slot);
+      ship.trip=IslandVoyage.rechart(sites,ship.user,ship.trip);
+    }
+    display();
   }
   setResolution();
 }
@@ -222,46 +222,50 @@ function syncWorld(world){
       fleet.set(user.id,ship);
     }
     ship.user=user;
+    ship.own=user.id===state.me.id;
     ship.mesh.geometry=renderer.models['Ship'+user.level];
     ship.berth=berth(sites[user.room],user.slot);
     ship.size=user.slot<7?.79:.6;
     ship.mesh.scale.setScalar(ship.size);
     ship.base.scale.setScalar(ship.size*1.06);
-    if(!old||old.room<0)ship.mesh.rotation.y=ship.berth[2];
-    if(!old||old.channel_id!==user.channel_id||old.slot!==user.slot||old.room!==user.room){
-      ship.trip=null;
-      const from=state.indices.get(old?.channel_id);
-      if(from&&from!==user.room&&!reduced){
-        const path=passage(sites,from,old.slot,user.room,user.slot);
-        if(path)ship.trip={path,begin:t,duration:clamp(path.at(-1)[2]/6,2,4.8)};
-      }
+    // The viewer can open the activity just after joining voice. Other
+    // members in that first snapshot are already at their moorings.
+    const alreadyDocked=!prev && user.id!==state.me.id;
+    ship.trip=IslandVoyage.plan(sites,user,old,state.indices,ship.trip,t,alreadyDocked,reduced);
+    if(!old||old.room<0){
+      ship.opacity=ship.trip?.arrival?0:1;
+      ship.mesh.rotation.y=ship.trip?IslandVoyage.sample(ship.trip,ship.berth,t).angle:ship.berth[2];
     }
   }
   display();
 }
 function moveShips(dt){
-  let i=0;
+  let i=0,docked=false;
   for(const o of fleet.values()){
     const {level}=o.user;
     let [x,z,angle]=o.berth;
+    o.opacity=1;
+    o.wake=0;
+    o.course=null;
     if(o.trip){
-      const {path,begin,duration}=o.trip,f=clamp((t-begin)/duration);
-      if(f>=1)o.trip=null;
-      else{
-        const d=path.at(-1)[2]*f*f*(3-2*f);
-        const k=Math.max(1,path.findIndex(q=>q[2]>=d)),a=path[k-1],b=path[k];
-        const u=(d-a[2])/(b[2]-a[2]);
-        x=lerp(a[0],b[0],u);z=lerp(a[1],b[1],u);
-        angle=Math.atan2(a[1]-b[1],b[0]-a[0]);
+      const pose=IslandVoyage.sample(o.trip,o.berth,t);
+      ({x,z,angle}=pose);
+      o.opacity=pose.opacity;
+      o.wake=pose.wake;
+      o.course=pose.course;
+      if(t-o.trip.begin>=o.trip.duration){
+        docked=true;
+        o.trip=null;
       }
     }else if(!reduced)angle+=.04*sin(t*.9+i);
     const bob=reduced?0:.036*sin(t*1.92+i++*1.9);
     const d=angle-o.mesh.rotation.y;
     o.mesh.rotation.y+=Math.atan2(sin(d),cos(d))*(reduced?1:1-exp(-dt*10));
     o.mesh.rotation.x=bob;o.mesh.rotation.z=bob*.65;
-    o.mesh.position.set(x,(level===10?.48:.027)+bob,z);
+    o.mesh.position.set(x,(airborne(level)?.48:.027)+bob,z);
     o.base.position.set(x,.008,z);o.base.rotation.order='YXZ';o.base.rotation.y=o.mesh.rotation.y;
   }
+  if(docked)display();
 }
 function tag(label,x,y,gold){
   ctx.font='700 12px system-ui';
@@ -328,14 +332,6 @@ function effects(u){
     ctx.beginPath();ctx.moveTo(-24,v);ctx.quadraticCurveTo(-10,-8,0,6);ctx.quadraticCurveTo(10,-8,24,v);ctx.stroke();ctx.restore()
   }
 }
-function wake(o,u){
-  const {x,z}=o.mesh.position,a=o.mesh.rotation.y
-  for(let i=0;i<28;i++){
-    const f=(t*.61+i/28)%1,d=.76+f*2.8,b=(.19+f*.71)*(i%2?1:-1)
-    ctx.beginPath();ctx.fillStyle='rgba(232,255,255,'+(.92*(1-f))+')'
-    ctx.arc(...project(x-d*cos(a)+b*sin(a),.058,z+d*sin(a)+b*cos(a)),.087*u,0,tau);ctx.fill()
-  }
-}
 function illuminate(dt){
   const room=hover>=0?hover:preview;
   const show=room>0&&!follow&&(focus<0||focus===room);
@@ -387,19 +383,21 @@ function overlay(opacity){
     const {id,name,room}=ship.user;
     if(focus>=0&&focus!==room)continue;
     const {x,y,z}=ship.mesh.position;
-    const [a,b]=project(x,y+.69,z);
+    const [a,b]=project(x,y+(airborne(ship.user.level)?1:.69),z);
     if(a<0||b<0||a>w||b>h)continue;
-    if(ship.trip&&focus<0)wake(ship,u);
+    if(ship.opacity<=.25)continue;
     const own=id===state.me.id, highlighted=hoverShip===id;
     if(!own&&!highlighted&&u<8)continue;
     const box={id:room,ship:id};
     targets.push({...box,x:a,y:b,w:Math.max(18,2.68*u*ship.size),h:Math.max(17,1.92*u*ship.size)});
     if(follow)continue;
+    ctx.globalAlpha=clamp((ship.opacity-.25)/.75);
     if(highlighted||own)loop(x,z,1.35*ship.size,own?'#ffdf86':'#c4fff8');
     if(own||highlighted||(focus===room&&state.rooms[room].members.length<=7)){
       const pos=tag(name+(own?' · 나':''),a,b+Math.max(21,u*.81+12),own);
       targets.push({...box,...pos});
     }
+    ctx.globalAlpha=1;
   }
 }
 function targetView(){
@@ -411,7 +409,7 @@ function targetView(){
   const ship=fleet.get(follow);
   if(ship){
     const {x,y,z}=ship.mesh.position;
-    return {x,z,y:y+(ship.user.level===10?1.06:.69),pitch,yaw,span:Math.max(5.86,5.3/aspect)/zoom};
+    return {x,z,y:y+(airborne(ship.user.level)?1.06:.69),pitch,yaw,span:Math.max(5.86,5.3/aspect)/zoom};
   }
   if(focus===0)return {x:0,z:0,y:3.15,pitch,yaw,span:Math.max(18.2,24.6/aspect)/zoom};
   if(focus>0){

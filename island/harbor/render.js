@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {waterReflection} from './reflection.js'
 import {channelLife} from './channel-life.js'
+import {sailingCourses} from './courses.js'
+import {wakeField} from './wake.js'
 import {reefGeometry, reefFootprints} from './reef-mesh.js'
 import parts from './parts.json'
 import port from './port.bin.gz'
@@ -75,6 +77,9 @@ float beam(vec3 p) {
 `
 const landVert=`
 attribute vec4 pigment;
+#ifdef ARRIVING
+  varying float opacity;
+#endif
 #ifdef CHANNEL
   varying vec2 harbour;
 #endif
@@ -82,6 +87,9 @@ varying vec4 paint;
 varying vec3 pos;
 void main(){
   vec4 p=vec4(position,1.);
+  #ifdef ARRIVING
+    opacity=instanceColor.r;
+  #endif
   #ifdef CHANNEL
     // Only the end-of-pier lens should be bright in full daylight.
     harbour=vec2(instanceColor.r,step(2.9,position.z)*step(.96,pigment.a));
@@ -94,6 +102,9 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*p;
 }`
 const landFrag=common+`
+#ifdef ARRIVING
+  varying float opacity;
+#endif
 #ifdef CHANNEL
   varying vec2 harbour;
 #endif
@@ -156,10 +167,15 @@ void main(){
   // Film-like shoulder for white walls; keep a cool tint in deep shadows.
   color=vec3(.027,.049,.071)+color*1.08;
   color=(color*(1.15+.43*color))/(1.17+.74*color*color);
-  gl_FragColor=vec4(color,1.);
+  #ifdef ARRIVING
+    gl_FragColor=vec4(color,opacity);
+  #else
+    gl_FragColor=vec4(color,1.);
+  #endif
 }`
 const seaFrag=common+`
-uniform sampler2D shore,mirror;
+uniform sampler2D shore,mirror,wakes;
+uniform bool disturbed;
 uniform vec3 highlight;
 uniform vec2 resolution;
 uniform float mirrorZoom;
@@ -194,11 +210,20 @@ void main(){
   col+=sky(vec3(.124,.195,.246),vec3(.57,.25,.11),vec3(.046,.14,.24))*ray;
   col+=sky(vec3(.17,.21,.159),vec3(.49,.29,.059),vec3(.078,.177,.289))*lightLine;
   vec2 distortion=vec2(wave.b-.5,small.g+wave.r-1.)*vec2(.029,.049);
+  vec4 trail=vec4(0.);
+  if(disturbed){
+    trail=texture2D(wakes,uv);
+    float height=trail.r-trail.g;
+    vec2 slope=vec2(dFdx(height),dFdy(height));
+    distortion+=.093*slope+trail.a*vec2(small.b-.5,wave.g-.5)*.051;
+  }
   // The reflection camera looks up from below the sea. Its extra margin
   // gives ripples real pixels to sample even at the edges of the viewport.
   vec2 mirrorUV=(uv+distortion-.5)*vec2(mirrorZoom,-mirrorZoom)+.5;
   vec4 ref=texture2D(mirror,mirrorUV);
-  col=mix(col,ref.rgb,ref.a*.49);
+  // The mirror is cleared to transparent black. Blended ships already
+  // contribute premultiplied colour, so apply their opacity just once.
+  col=col*(1.-ref.a*.49)+ref.rgb*.49;
   col*=.765+.235*sun;
   col+=vec3(.59,.39,.16)*beam(pos)*smoothstep(.68,1.78,mood);
   float flash=smoothstep(.718,.818,.51*wave.g+.38*small.b+.11*swell.b+.085*lightLine);
@@ -207,6 +232,13 @@ void main(){
   float rim=1.-smoothstep(.048,.174,abs(wash-.058));
   float curls=1.-smoothstep(.01,.12,abs(wash-.57-.16*sin(tm*1.92+p.x*.9+p.y*.8)));
   float foam=clamp(rim*(.47+.74*small.r)+curls*max(0.,wave.g-.37)+.46*caustic*beach,0.,1.);
+  if(disturbed){
+    vec2 bubbles=texture2D(grain,p*.51+small.rg*.16+vec2(-.045,.061)*tm).ra;
+    float froth=smoothstep(.32,.7,.4*small.b+.28*wave.r+.32*bubbles.x);
+    col*=1.-.34*trail.g;
+    col+=sky(vec3(.17,.32,.34),vec3(.29,.25,.25),vec3(.065,.17,.25))*trail.r;
+    foam+=trail.b*(.11+.89*froth+.4*bubbles.y)+.38*trail.a*froth*small.a;
+  }
   float lace=texture2D(grain,p*.229+vec2(.27,-.71)*t+.042*wave.rg).g;
   float breaker=abs(d-.42+.38*sin(tm*1.3+p.y*.67+swell.g*5.)-.26*wave.g);
   foam+=.36*(1.-smoothstep(.08,.31,breaker))*smoothstep(.36,.74,lace+.078*wave.a);
@@ -295,7 +327,7 @@ void main(){
 export async function makeRenderer(canvas) {
   const [models, terrain] = await Promise.all([loadModels(), unzip(sea)])
   const gfx = new T.WebGLRenderer({canvas, alpha: false, antialias: true, powerPreference: 'high-performance'})
-  gfx.setClearColor(0x001122, 0)
+  gfx.setClearColor(0x000000, 0)
   const scene = new T.Scene(), camera = new T.OrthographicCamera()
   const lights = new T.OrthographicCamera()
   const depth = new T.WebGLRenderTarget(2048, 2048, {depthTexture: new T.DepthTexture(2048, 2048)})
@@ -318,12 +350,16 @@ export async function makeRenderer(canvas) {
     grain: mapTexture(new Uint8Array(terrain, offset), 256, T.RGBAFormat)
   }
   const uniforms = Object.fromEntries(Object.entries(params).map(([k, value]) => [k, {value}]))
+  const wakes = wakeField(uniforms)
+  uniforms.wakes = {value:wakes.texture}
+  uniforms.disturbed = {value:false}
   function shader(vertexShader, fragmentShader, defines = {}) {
     return new T.ShaderMaterial({vertexShader, fragmentShader, uniforms, side: T.DoubleSide, defines})
   }
   const pigment = shader(landVert, landFrag)
   const channel = shader(landVert, landFrag, {CHANNEL:1})
   const life = channelLife(uniforms)
+  const courses = sailingCourses(uniforms.tm)
   const home = new T.Group(), coves = new T.Group()
   const rotor = new T.Mesh(models.Rotor, pigment)
   rotor.position.set(4.765, 4.6, -.325)
@@ -337,58 +373,91 @@ export async function makeRenderer(canvas) {
   life.mesh.layers.set(1)
   ocean.frustumCulled = false
   ocean.renderOrder = 3
+  // Draw only the nearest surface of a translucent vessel. Without this
+  // depth pass, overlapping sails, planks and rigging look opaque too soon.
+  const hullDepth = shader(landVert, `varying vec3 pos; void main(){
+    if(pos.y<-.008) discard;
+    gl_FragColor=vec4(0.);
+  }`)
+  hullDepth.setValues({transparent:true, colorWrite:false, forceSinglePass:true})
+  const arriving = shader(landVert, landFrag, {ARRIVING:1})
+  arriving.setValues({transparent:true, depthWrite:false, forceSinglePass:true})
+  // Only the contact shadow follows the hull. Wakes stay in the water.
   const shadow = new T.ShaderMaterial({
-    vertexShader: `varying vec2 st; void main(){
-      st = uv*2.-1.;
-      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+    vertexShader: `varying vec2 st; varying float strength; void main(){
+      strength=instanceColor.r;
+      st=uv*2.-1.;
+      gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
     }`,
-    fragmentShader: `varying vec2 st; void main(){gl_FragColor=vec4(.008,.077,.143,.54*max(0.,1.-dot(st,st)));}`,
+    fragmentShader: `varying vec2 st; varying float strength; void main(){
+      float shade=.54*strength*max(0.,1.-dot(st,st));
+      gl_FragColor=vec4(.008,.077,.143,shade);
+    }`,
     transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
   })
   const ships = new T.Group(), plane = new T.PlaneGeometry(3.59, 1.64)
-  scene.add(home, coves, rocks, ocean, ships, life.mesh)
-  // Each player owns a transform. Only the shared batches enter the scene:
-  // one draw for each occupied level and one for all contact shadows.
-  const fleet = new Map(), batches = new Map()
+  scene.add(home, coves, rocks, ocean, ships, life.mesh, courses.mesh)
+  // Parked ships still share one draw per level. The two extra passes are
+  // used only for levels with active arrivals, never per individual ship.
+  const fleet = new Set(), ink = new T.Color()
+  const batches = new Map([pigment,shadow,hullDepth,arriving].map(m=>[m,new Map()]))
   function vessel(level) {
     const mesh = new T.Mesh(models['Ship'+level], pigment), base = new T.Mesh(plane, shadow)
     base.rotation.x = -PI/2
-    fleet.set(mesh, base)
-    return {mesh, base}
+    const ship = {mesh, base, opacity:1}
+    fleet.add(ship)
+    return ship
   }
-  function removeVessel({mesh}) {
-    fleet.delete(mesh)
+  function removeVessel(ship) {
+    fleet.delete(ship)
   }
-  function append(object) {
-    const geometry = object.geometry
-    let batch = batches.get(geometry)
+  function append({geometry,matrix}, material, opacity) {
+    const group = batches.get(material)
+    let batch = group.get(geometry)
     if (!batch || batch.instanceMatrix.count < fleet.size) {
       if (batch) {
         ships.remove(batch)
         batch.dispose()
       }
       const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(fleet.size)))
-      batch = new T.InstancedMesh(geometry, object.material, capacity)
-      if (object.material === shadow) batch.layers.set(1)
+      batch = new T.InstancedMesh(geometry, material, capacity)
+      if (material === shadow) batch.layers.set(1)
+      if (material === hullDepth) batch.renderOrder = 1
+      if (material === arriving) batch.renderOrder = 2
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
       batch.frustumCulled = false
       batch.count = 0
-      batches.set(geometry, batch)
+      group.set(geometry, batch)
       ships.add(batch)
     }
-    object.updateMatrix()
-    batch.setMatrixAt(batch.count++, object.matrix)
+    if (opacity !== undefined) batch.setColorAt(batch.count, ink.setRGB(opacity,0,0))
+    batch.setMatrixAt(batch.count++, matrix)
   }
+  const underway = []
   function updateFleet() {
-    for (const batch of batches.values()) batch.count = 0
-    for (const [mesh, base] of fleet) {
-      if (!mesh.visible) continue
-      append(mesh)
-      if (base.visible) append(base)
+    underway.length = 0
+    for (const batch of ships.children) batch.count = 0
+    for (const ship of fleet) {
+      const {mesh,base,opacity} = ship
+      if (!mesh.visible || opacity<=0) continue
+      if (ship.course) underway.push(ship)
+      if (ship.wake) wakes.record(ship,uniforms.tm.value)
+      mesh.updateMatrix()
+      if (opacity<1) {
+        append(mesh,hullDepth)
+        append(mesh,arriving,opacity)
+      } else append(mesh,pigment)
+      if (base.visible) {
+        base.updateMatrix()
+        append(base,shadow,opacity)
+      }
     }
-    for (const batch of batches.values()) {
+    courses.update(underway,2*camera.top/h)
+    for (const batch of ships.children) {
       batch.visible = batch.count > 0
-      if (batch.visible) batch.instanceMatrix.needsUpdate = true
+      if (!batch.visible) continue
+      batch.instanceMatrix.needsUpdate = true
+      if (batch.instanceColor) batch.instanceColor.needsUpdate = true
     }
   }
 
@@ -520,6 +589,7 @@ export async function makeRenderer(canvas) {
     pose(c)
     updateFleet()
 
+    uniforms.disturbed.value = wakes.render(gfx,camera,low)
     mirror.render(gfx, scene, camera, t, mood, low)
     gfx.render(scene, camera)
   }

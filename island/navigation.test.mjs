@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('./static/navigation.js', import.meta.url), 'utf8');
-const {sitesFor, reefsFor, berth, passage} = runInNewContext(source + '\nIslandNavigation');
+const {sitesFor, reefsFor, berth, passage, arrival} = runInNewContext(source + '\nIslandNavigation');
 
 test('channel layouts preserve the demo and expand without moving occupied islands', () => {
   for (const portrait of [false, true]) {
@@ -82,6 +82,15 @@ function checkPath(sites, from, departure, to, arrival) {
   assert.ok(path && path.length >= 2);
   assert.deepEqual(path[0].slice(0,2),berth(sites[from],departure).slice(0,2));
   assert.deepEqual(path.at(-1).slice(0,2),berth(sites[to],arrival).slice(0,2));
+  checkLegs(sites,path);
+  for (let i=2;i<path.length;i++) {
+    const [x,z]=path[i-2], [a,b]=path[i-1], [u,v]=path[i];
+    const turn=Math.atan2(b-z,a-x)-Math.atan2(v-b,u-a);
+    assert.ok(Math.cos(turn)>Math.cos(Math.PI/30),'avoid heading jumps above six degrees');
+  }
+}
+
+function checkLegs(sites,path) {
   assert.equal(path[0][2],0);
   const obstacles = [...sites,...reefsFor(sites)];
   for (let i=1; i<path.length; i++) {
@@ -96,6 +105,49 @@ function checkPath(sites, from, departure, to, arrival) {
     }
   }
 }
+
+test('new arrivals sail from open water to the assigned berth on a clear, gradual curve', () => {
+  for (const portrait of [false,true]) for (const count of [1,4,6,12,100]) {
+    const sites = sitesFor(count,portrait);
+    for (const to of new Set([1,count])) {
+      const starts = new Set();
+      for (const slot of [0,1,2,3,4,5,6,7,8,12,22,39,68]) {
+        const path = arrival(sites,to,slot);
+        const [x,z] = berth(sites[to],slot);
+        const [a,b] = path[0];
+        assert.ok(Math.hypot(a-x,b-z)>=8);
+        assert.deepEqual(path.at(-1).slice(0,2),berth(sites[to],slot).slice(0,2));
+        checkLegs(sites,path);
+        for (let i=2;i<path.length;i++) {
+          const [u,v] = path[i-2], [p,q] = path[i-1], [r,s] = path[i];
+          const turn = Math.atan2(q-v,p-u)-Math.atan2(s-q,r-p);
+          assert.ok(Math.cos(turn)>.8, 'avoid abrupt changes in heading');
+        }
+        assert.ok(!starts.has(a+','+b));
+        starts.add(a+','+b);
+      }
+    }
+  }
+  const sites = sitesFor(4,false);
+  assert.deepEqual(arrival(sites,1,0),arrival(sites,1,0));
+  assert.equal(arrival(sites,0,0),null);
+  assert.equal(arrival(sites,5,0),null);
+  assert.equal(arrival(sites,1,-1),null);
+});
+
+test('the open channel between the southern islands follows a gentle bow', () => {
+  for (const portrait of [false,true]) {
+    const sites=sitesFor(4,portrait);
+    const path=passage(sites,4,0,3,1);
+    const [x,z]=path[0], [a,b]=path.at(-1);
+    const span=Math.hypot(a-x,b-z);
+    const offset=path.map(([u,v])=>Math.abs((u-x)*(b-z)-(v-z)*(a-x))/span);
+    assert.ok(Math.max(...offset)>.035*span && Math.max(...offset)<.07*span);
+    assert.ok(path.length>8);
+    checkPath(sites,4,0,3,1);
+    checkPath(sites,4,0,1,2);
+  }
+});
 
 test('all pier-to-pier routes clear islands and offshore reefs', () => {
   for (const portrait of [false,true]) {

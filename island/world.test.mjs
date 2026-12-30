@@ -14,14 +14,14 @@ test('a viewer who is not in voice retains their ship level without occupying a 
   const empty = sync(world([], [user('1', null, 500), user('2','missing')]));
   assert.equal(empty.rooms.length, 1);
   assert.equal(empty.me.slot, -1);
-  assert.equal(empty.me.level, 9);
+  assert.equal(empty.me.level, 14);
   assert.equal(empty.byId.size, 1);
   assert.throws(() => sync(world([], [])), /Missing viewer/);
 });
 
 test('live updates preserve channel sites, permanent IDs and occupied slots across reorders', () => {
-  const first = sync(world(['a','b'], [user('1','a',4.99),user('2','a'),user('3','b')]));
-  const next = sync(world(['b','a','c'], [user('2','a'),user('1','a',5),user('3','c')]), first);
+  const first = sync(world(['a','b'], [user('1','a',1.99),user('2','a'),user('3','b')]));
+  const next = sync(world(['b','a','c'], [user('2','a'),user('1','a',2),user('3','c')]), first);
   assert.equal(first.me.level, 1);
   assert.equal(next.me.level, 2);
   assert.equal(next.me.slot, first.me.slot);
@@ -30,7 +30,7 @@ test('live updates preserve channel sites, permanent IDs and occupied slots acro
   assert.equal(next.rooms[2].members.length, 0);
   assert.equal(next.rooms[3].members[0].id, '3');
   const changed = sync(world(['b','c'], [user('1','c',1000),user('3','c')]), next);
-  assert.equal(changed.me.level, 10);
+  assert.equal(changed.me.level, 20);
   assert.equal(changed.indices.has('a'), false);
   assert.equal(changed.indices.get('b'), 2);
   assert.equal(changed.byId.has('2'), false);
@@ -84,12 +84,37 @@ test('surviving sites retain their theme when temporary channels close or change
   assert.equal(new Set(expanded.rooms.slice(1).map(room=>room.theme)).size,4);
 });
 
-test('web build decodes all Blender islands, moving parts and ten ship levels', async () => {
+test('ship levels unlock at the exact voice time thresholds up to 1,000 hours', () => {
+  const {levels,ranks} = runInNewContext(source+'\nIslandModels');
+  const thresholds = [0,2,5,10,20,50,70,100,150,200,270,350,420,500,550,600,700,800,900,1000];
+  assert.deepEqual([...levels],thresholds);
+  assert.equal(ranks.length,20);
+  assert.equal(new Set(ranks).size,20);
+  const update = (seconds,prev) => sync(world(['a'],[{...user('1','a'),seconds}]),prev);
+  let state = update(0);
+  assert.equal(state.me.level,1);
+  for (const [i,hours] of thresholds.entries()) {
+    if (!i) continue;
+    state=update(hours*3600-1,state);
+    assert.equal(state.me.level,i);
+    state=update(hours*3600,state);
+    assert.equal(state.me.level,i+1);
+    assert.equal(state.me.slot,0);
+    state=update(hours*3600+1,state);
+    assert.equal(state.me.level,i+1);
+  }
+  assert.equal(update(9999*3600,state).me.level,20);
+});
+
+test('web build decodes all Blender islands, moving parts and twenty repaintable ships', async () => {
   const {loadModels} = await import('./static/harbor.js');
+  const colours = JSON.parse(readFileSync(new URL('./harbor/ship-colors.json',import.meta.url),'utf8'));
+  assert.equal(colours.length,20);
   const models = await loadModels();
   assert.equal(await loadModels(), models);
+  assert.equal(Object.keys(models).filter(name=>name.startsWith('Ship')).length,20);
   for (const name of ['Port','Rotor','Falls','Cove0','Cove1','Cove2','Cove3',
-    ...Array.from({length:10}, (_,i) => 'Ship' + (i+1))]) {
+    ...colours.map((_,i) => 'Ship' + (i+1))]) {
     const mesh = models[name];
     assert.ok(mesh?.isBufferGeometry, name);
     const count = mesh.getAttribute('position').count;
@@ -98,6 +123,13 @@ test('web build decodes all Blender islands, moving parts and ten ship levels', 
     assert.ok(mesh.index.array instanceof (count > 65535 ? Uint32Array : Uint16Array), name);
     assert.equal(mesh.index.count % 3, 0);
     assert.ok(mesh.index.array.every(i => i < count));
+    if (name.startsWith('Ship')) {
+      const rgb = Buffer.from(colours[Number(name.slice(4))-1].slice(1),'hex');
+      const paint = mesh.getAttribute('pigment').array;
+      assert.ok(paint.some((v,i)=>i%4===0 && v===rgb[0] && paint[i+1]===rgb[1] && paint[i+2]===rgb[2]),
+        name+' has an editable accent');
+      assert.ok(mesh.index.count/3 < 10000,name+' stays within the map triangle budget');
+    }
     if (name.startsWith('Cove')) {
       const position = mesh.getAttribute('position'), paint = mesh.getAttribute('pigment');
       assert.ok(paint.array.some((v,i) => i%4===3 && v===255 && position.getZ(i>>2)>2.9),

@@ -117,16 +117,166 @@ const IslandNavigation = (() => {
     return [site.x + x*factor, site.z + z*factor];
   }
 
+  function envelope({r,theme}) {
+    if (r) return [r+clearance,r+clearance];
+    return theme < 0 ? [11.5,9.3] : [4.6,4.38];
+  }
+
+  // Plan once per arrival. Prefer open lanes in the initial map view, then
+  // try a shorter run or a different bearing in crowded archipelagos.
+  function arrival(sites,to,slot) {
+    const site = sites[to];
+    if (!to || !site || !Number.isInteger(slot) || slot<0) return null;
+    const end = berth(site,slot), [x,z] = end;
+    const inner = slot<docks.length;
+    const [tx,tz] = approach(site,slot,end);
+    const direction = atan2(tz-site.z,tx-site.x);
+    const side = slot%2 ? 1 : -1;
+    const obstacles = [[site.x,site.z+3.1,1.47,1.23]]; // pier
+    let limitX = 0, limitZ = 18;
+    for (const s of [...sites,...reefsFor(sites)]) {
+      if (!s.r) {
+        limitX = Math.max(limitX,Math.abs(s.x)+4.2);
+        limitZ = Math.max(limitZ,Math.abs(s.z)+6);
+      }
+      // Allow the final approach inside this harbour, but never over land.
+      const [rx,rz] = s===site && inner ? [3.18,2.93] : envelope(s);
+      if (hypot(x-s.x,z-s.z)<rx+11) obstacles.push([s.x,s.z,rx,rz]);
+    }
+    const lanes = [], steps = inner ? 4 : 8;
+    for (let j=-steps;j<=steps;j++) {
+      const angle = direction+side*j*PI/8;
+      for (const distance of [10,8.5]) {
+        const a = x+distance*cos(angle), b = z+distance*sin(angle);
+        const outside = Math.max(0,Math.abs(a)-limitX)+Math.max(0,Math.abs(b)-limitZ);
+        lanes.push({a,b,score:outside+(10-distance)*.65+Math.abs(j-1)*.24});
+      }
+    }
+    candidate: for (const {a,b} of lanes.sort((p,q)=>p.score-q.score)) {
+      // Quadratic Bézier. The pier approach sets the final tangent. Outer
+      // berths instead have room for a slight bend on alternating sides.
+      const u = inner ? tx : x+.28*(a-x)-side*.05*(b-z);
+      const v = inner ? tz : z+.28*(b-z)+side*.05*(a-x);
+      const path = [[a,b,0]];
+      for (let i=1;i<=16;i++) {
+        const t=i/16, s=1-t;
+        const px=s*s*a+2*s*t*u+t*t*x, pz=s*s*b+2*s*t*v+t*t*z;
+        const [qx,qz,d] = path.at(-1);
+        if (!clearLeg(path.at(-1),[px,pz],obstacles)) continue candidate;
+        path.push([px,pz,d+hypot(px-qx,pz-qz)]);
+      }
+      return path;
+    }
+    return null;
+  }
+
+  // Test the whole chord in ellipse space, including the gap between samples.
+  function clearLeg([u,v],[p,q],obstacles) {
+    for (const [x,z,rx,rz] of obstacles) {
+      const ax=(u-x)/rx, az=(v-z)/rz, dx=(p-u)/rx, dz=(q-v)/rz;
+      const k=Math.max(0,Math.min(1,-(ax*dx+az*dz)/(dx*dx+dz*dz||1)));
+      if ((ax+k*dx)**2+(az+k*dz)**2<1) return false;
+    }
+    return true;
+  }
+
+  function roundPassage(path,obstacles) {
+    const clear=(a,b)=>clearLeg(a,b,obstacles);
+    const mix=(a,b,t)=>t>=1-1e-10?b:[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+    const dist=(a,b)=>hypot(b[0]-a[0],b[1]-a[1]);
+    const dot=(a,b,c)=>(b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1]);
+
+    // Some pier approaches point back along the route. Skip redundant turns
+    // where there is a direct channel, retaining the intermediate island arcs.
+    const corners=[];
+    for (const p of path) {
+      while (corners.length>1) {
+        const a=corners.at(-2), b=corners.at(-1);
+        if (dot(a,b,p)>.72*dist(a,b)*dist(b,p) || !clear(a,p)) break;
+        corners.pop();
+      }
+      corners.push(p);
+    }
+    // Bow open-water legs gently seaward. Try the other side or reduce the
+    // offset if another harbour occupies the preferred lane.
+    const controls=[corners[0]];
+    for (let i=1;i<corners.length;i++) {
+      const a=corners[i-1], b=corners[i], length=dist(a,b);
+      if (length>6) {
+        const dx=(b[0]-a[0])/length, dz=(b[1]-a[1])/length;
+        const bow=(a[0]*dz-a[1]*dx>=0?1:-1)*Math.min(2.4,length*.085);
+        for (const factor of [1,-1,.5,-.5]) {
+          const p=[(a[0]+b[0])/2+dz*bow*factor,(a[1]+b[1])/2-dx*bow*factor];
+          if (clear(a,p)&&clear(p,b)) {controls.push(p);break;}
+        }
+      }
+      controls.push(b);
+    }
+    // Ease tight turns without pulling the approach through the pier.
+    for (let pass=0;pass<3;pass++) for (let i=1;i<controls.length-1;i++) {
+      const a=controls[i-1], b=controls[i], c=controls[i+1];
+      if (dot(a,b,c)>.6*dist(a,b)*dist(b,c)) continue;
+      const middle=mix(a,c,.5);
+      for (const t of [.65,.35,.14]) {
+        const p=mix(b,middle,t);
+        if (clear(a,p)&&clear(p,c)) {controls[i]=p;break;}
+      }
+    }
+
+    // Both the guide and the ship use this single arc-length table. Subdivide
+    // quadratic Béziers only where the heading or chord error warrants it.
+    const result=[path[0]];
+    function add(p) {
+      const last=result.at(-1), length=dist(last,p);
+      if (length>1e-7) result.push([p[0],p[1],last[2]+length]);
+    }
+    function bend(a,b,c,depth=0) {
+      const u=mix(a,b,.5), v=mix(b,c,.5), mid=mix(u,v,.5);
+      if (depth<10 && (dot(a,b,c)<.996*dist(a,b)*dist(b,c) || dist(mix(a,c,.5),mid)>.012)) {
+        return bend(a,u,mid,depth+1) && bend(mid,v,c,depth+1);
+      }
+      if (!clear(a,c)) return false;
+      add(c);
+      return true;
+    }
+    for (let i=1;i<controls.length-1;i++) {
+      const a=controls[i-1], b=controls[i], c=controls[i+1];
+      const da=dist(a,b), dc=dist(b,c), n=result.length;
+      // Adjacent bends share a tangent. If a curve clips a shore, tighten
+      // this bend alone until all its chords stay in navigable water.
+      for (let t=.5;t>=.001;t*=.5) {
+        const p=mix(b,a,Math.min(t*(i===1?2:1),t*2*dc/da));
+        const q=mix(b,c,Math.min(t*(i===controls.length-2?2:1),t*2*da/dc));
+        add(p);
+        if (bend(p,b,q)) break;
+        result.length=n;
+      }
+      if (result.length===n) add(b);
+    }
+    add(controls.at(-1));
+    return result;
+  }
+
   function passage(sites,from,departure,to,arrival) {
     if (!from || !to || !sites[from] || !sites[to] || departure < 0 || arrival < 0) return null;
     const start = berth(sites[from],departure), end = berth(sites[to],arrival);
     const a = approach(sites[from],departure,start), b = approach(sites[to],arrival,end);
-    const detours = [];
+    const detours = [], obstacles = [];
     // Safety ellipses do not overlap in either layout. Intersect the sailing
     // line once per island, replacing each blocked interval by a short arc.
-    for (const {x,z,theme,r} of [...sites,...reefsFor(sites)]) {
-      const rx = r ? r+clearance : theme < 0 ? 11.5 : 4.6;
-      const rz = r ? r+clearance : theme < 0 ? 9.3 : 4.38;
+    for (const obstacle of [...sites,...reefsFor(sites)]) {
+      const {x,z} = obstacle, [rx,rz] = envelope(obstacle);
+      // The control polygon never goes farther from the original leg than
+      // one main-island radius plus the bow and the dock approach.
+      const margin=rx+17;
+      if (x<Math.min(a[0],b[0])-margin || x>Math.max(a[0],b[0])+margin ||
+          z<Math.min(a[1],b[1])-margin || z>Math.max(a[1],b[1])+margin) continue;
+      if (obstacle.r) obstacles.push([x,z,obstacle.r+1.2,obstacle.r+1.2]);
+      else if (obstacle.theme<0) obstacles.push([x,z,10.8,8.7]);
+      else {
+        const inner=obstacle===sites[from] || obstacle===sites[to];
+        obstacles.push([x,z,inner?3.18:3.74,inner?2.93:3.56],[x,z+3.1,1.47,1.19]);
+      }
       const ax = (a[0]-x)/rx, az = (a[1]-z)/rz;
       const dx = (b[0]-a[0])/rx, dz = (b[1]-a[1])/rz;
       const d2 = dx*dx + dz*dz;
@@ -158,8 +308,8 @@ const IslandNavigation = (() => {
     }
     add(...b);
     add(end[0], end[1]);
-    return path;
+    return roundPassage(path,obstacles);
   }
 
-  return {sitesFor, reefsFor, berth, passage};
+  return {sitesFor, reefsFor, berth, passage, arrival};
 })();

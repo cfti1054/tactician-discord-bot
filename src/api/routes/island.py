@@ -1,4 +1,4 @@
-"""요청 멤버에게 보이는 음성 채널과 정박한 배의 현재 상태."""
+"""요청 멤버에게 보이는 공개 음성 채널과 정박한 배의 현재 상태."""
 
 import asyncio
 import os
@@ -94,7 +94,11 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
     channels = []
     members = {}
 
-    def ship(member, channel_id=None, elapsed=0):
+    def live_seconds(member):
+        joined = tracker.voice_sessions.get((guild_id, member.id))
+        return max(0, int((now - joined).total_seconds())) if joined else 0
+
+    def ship(member, channel_id, elapsed):
         voice = member.voice if channel_id is not None else None
         return {
             "id": str(member.id),
@@ -105,19 +109,26 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
             "stream": bool(voice and voice.self_stream),
         }
 
-    # 미접속일 때도 개인 선박의 성장 상태를 확인할 수 있다.
-    members[user_id] = ship(viewer)
+    # 비공개 방에 있는 본인에게는 위치와 음성 상태 없이 선박 성장만 보여 준다.
+    members[user_id] = ship(viewer, None, live_seconds(viewer))
+    hidden = tracker.store.hidden_island_channels(guild_id)
     for channel in guild.voice_channels:
-        if not channel.permissions_for(viewer).view_channel:
+        # 관리자나 예외 역할도 비공개 채널의 섬과 접속자를 볼 수 없다.
+        if (not channel.permissions_for(guild.default_role).view_channel
+                or not channel.permissions_for(viewer).view_channel):
             continue
+        channel_id = str(channel.id)
+        if channel_id in hidden:
+            channel_id = None
+        else:
+            channels.append({"id": channel_id, "name": channel.name})
         for member in channel.members:
             if member.bot:
                 continue
-            joined = tracker.voice_sessions.get((guild_id, member.id))
-            elapsed = max(0, int((now - joined).total_seconds())) if joined else 0
+            elapsed = live_seconds(member)
             server_seconds += elapsed
-            members[member.id] = ship(member, str(channel.id), elapsed)
-        channels.append({"id": str(channel.id), "name": channel.name})
+            if channel_id is not None:
+                members[member.id] = ship(member, channel_id, elapsed)
 
     return {
         "guild": guild.name,

@@ -27,7 +27,7 @@ def rgb(hexcolor):
 dirs=[Vector((math.cos(k*2.4),math.sin(k*2.4),.24+k*.125)).normalized() for k in range(14)]
 LIT = {'#ffd782', '#fff4c3'}
 
-def lamplight(points,polys,colors):
+def lamplight(points,polys,colors,radius):
     # Reserve 255 for panes and encode their local spill in the remaining alpha
     # range. A single nearest-point query at build time keeps night lighting cheap.
     lamps={vi for p,c in zip(polys,colors) if c in LIT for vi in p}
@@ -40,8 +40,8 @@ def lamplight(points,polys,colors):
     spill=bytearray(len(points))
     for i,p in enumerate(points):
         distance=tree.find(p)[2]
-        if distance<1.24:
-            spill[i]=round(224*(1-distance/1.24)**2)
+        if distance<radius:
+            spill[i]=round(224*(1-distance/radius)**2)
     return spill
 
 def convert(name,model):
@@ -60,25 +60,28 @@ def convert(name,model):
     obj=bpy.data.objects.new(name,mesh);scene.collection.objects.link(obj)
     # Blender's BVH samples nearby geometry once to bake low-frequency contact shadows.
     ao=[1.]*len(verts)
-    if not name.startswith(('Ship','Rotor','Falls')) and '--fast' not in sys.argv:
+    accent = world.SHIP_COLORS[int(name[4:])-1] if name.startswith('Ship') else None
+    if not name.startswith(('Rotor','Falls')) and '--fast' not in sys.argv:
         tree=BVHTree.FromPolygons(list(verts),polys)
+        bias,reach = (.008,.28) if accent else (.034,1.35)
         for idx,xyz in enumerate(verts):
             p=Vector(xyz)
             occl=0
             for d in dirs:
-                hit=tree.ray_cast(p+d*.034,d,1.35)[3]
-                if hit!=None:occl+=1-hit/1.35
+                hit=tree.ray_cast(p+d*bias,d,reach)[3]
+                if hit!=None:occl+=1-hit/reach
             ao[idx]=1-.46*occl/len(dirs)
     mesh.calc_loop_triangles()
     layer=mesh.color_attributes.new(name='Color',type='BYTE_COLOR',domain='CORNER')
     data=bytearray();indices=[];cache={};points=list(verts)
-    spill=lamplight(points,polys,colors)
+    spill=lamplight(points,polys,colors,.32 if accent else 1.24)
     for poly in mesh.polygons:
         col=colors[poly.index]; base=rgb(col);em=255 if col in LIT else 0
         for l in poly.loop_indices:
             vi=mesh.loops[l].vertex_index
             key=(vi,col)
-            a=1 if em else ao[vi]
+            # Keep the exact dye colour as the catalogue's repaint mask.
+            a=1 if em or col==accent else ao[vi]
             layer.data[l].color_srgb=(*(v*a/255 for v in base),1)
             if key not in cache:
                 x,z,y=points[vi]
@@ -133,11 +136,13 @@ for name,model in models.items():
         i=int(name[-1]);obj.location=((1 if i%2 else -1)*19.25,(1 if i<2 else -1)*8.5,0)
     elif name.startswith('Ship'):
         i=int(name[4:])-1
-        # Fleet moored in pairs around the four outer harbours, outside camera 01.
+        # Pairs on either side of the four outer harbours, outside camera 01.
         side = 1 if i%2 else -1
         x,y,angle = [(17,4.86,.47),(21.66,5.47,-.45),(16.21,-10.85,.78),
-                     (21.6,-11.54,-.48),(19.75,-13.27,.21)][i//2]
-        obj.location=(side*x,y,.32 if i==9 else 0)
+                     (21.6,-11.54,-.48),(18.5,-13.65,.21),(16,1.35,.2),
+                     (21.4,.7,-.18),(17.3,-4.68,.27),(22.1,-4.99,-.24),
+                     (19.8,12.62,.16)][i//2]
+        obj.location=(side*x,y,.42 if i in (9,19) else 0)
         obj.rotation_euler.z=side*angle
     elif name=='Rotor':
         obj.parent=bpy.data.objects.get('Port')

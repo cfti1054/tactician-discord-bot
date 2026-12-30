@@ -1,9 +1,15 @@
+import json
+from pathlib import Path
 from coast import *
 from village import house,lighthouse
 from ships import ship
+from eastern_fleet import ship as eastern_ship
+from mythic_fleet import ship as mythic_ship
+from flagship import ship as flagship
 from citadel import keep, bridge
 from quay import stream, waterfront
 random.seed(78245)
+SHIP_COLORS = json.loads(Path(__file__).with_name('ship-colors.json').read_text(encoding='utf8'))
 
 def model(m,fn,loc,scale=1,a=0,*opts):
     obj=Mesh(); fn(obj,*opts);m.merge(obj,loc,scale,a)
@@ -242,13 +248,19 @@ def satellite(i):
         rock(m,2.66*cos(a),-.052,2.27*sin(a),u(.15,.42))
     return m
 
+def fleet():
+    for level, color in enumerate(SHIP_COLORS,1):
+        build = ship if level<=10 else eastern_ship if level<=15 else mythic_ship if level<=19 else flagship
+        model = Mesh()
+        build(model,level,color)
+        yield f'Ship{level}',model
+
 def make():
     town,falls=main()
     models={'Port':town,'Falls':falls}
     rotor_mesh=Mesh();rotor(rotor_mesh)
     models['Rotor']=rotor_mesh
     for i in range(4):models['Cove%d'%i]=satellite(i)
-    for i,c in enumerate(['#faa640','#ea5232','#10b9ae','#d94553','#e98b27','#e4552a','#168fb3','#c12e41','#35d0ba','#d44848']):
-        s=Mesh();ship(s,i+1,c);models['Ship%d'%(i+1)]=s
+    models.update(fleet())
     return models
 

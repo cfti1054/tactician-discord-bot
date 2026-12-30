@@ -21,6 +21,9 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
 .ship:hover canvas { transform:scale(1.04) }
 .ship canvas { width:100%; transition:transform .18s ease; margin:18px auto 0 }
 .catalogue canvas { display:block; background:radial-gradient(ellipse 42% 5.5% at 50% 87%, #0418248f, transparent) }
+.catalogue .locked canvas { filter:grayscale(100%) }
+.ship .ship-lock { display:none; position:absolute; top:9px; right:10px; width:16px; height:16px; color:#b7ced8; z-index:1 }
+.ship.locked .ship-lock { display:block }
 .ship strong { display:block; font-size:clamp(15px,1.5vw,19px); letter-spacing:-.03em }
 .level { color:#82e8d8; font-weight:700; font-size:.76rem; letter-spacing:.06em; font-variant-numeric:tabular-nums }
 .ship .level { position:absolute; left:14px; top:11px; z-index:1 }

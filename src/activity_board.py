@@ -532,7 +532,7 @@ def build_board_view(
     view.add_item(
         discord.ui.Container(
             discord.ui.TextDisplay(
-                content="## 🏝️ 먼종별 아일랜드\n음성 채널마다 섬이 생겨요. 내 배와 친구들이 정박한 섬을 찾아보세요."
+                content="## 🏝️ 먼종별 아일랜드\n공개 음성 채널마다 섬이 생겨요. 내 배와 친구들이 정박한 섬을 찾아보세요."
             ),
             discord.ui.ActionRow(BoardIslandButton()),
             accent_colour=ISLAND_COLOR,
