@@ -668,6 +668,7 @@ function frame(now){
   const opacity=illuminate(dt);
   renderer.draw(t,cam,mood,light.dawn,quality===2||ratio<.79,litRoom,opacity);
   overlay(opacity);
+  if(entering)revealMap();
 }
 function resume(){
   cancelAnimationFrame(raf);
@@ -676,20 +677,32 @@ function resume(){
 }
 document.addEventListener('visibilitychange',resume);
 const status=ui('status');
-function retry(message,action){
+let entering=false;
+function showEntry(stage,message,action=null){
+  status.dataset.stage=stage;
+  ui('message').textContent=message;
+  ui('retry').hidden=!action;
+  ui('retry').onclick=action;
   status.hidden=false;
-  status.textContent=message;
-  const button=document.createElement('button');
-  button.className='btn';button.textContent='다시 시도';
-  button.onclick=action;
-  status.append(button);
+}
+function retry(message,action){
+  showEntry('error',message,action);
+}
+function revealMap(){
+  // Keep the painting visible until the first WebGL frame is on screen.
+  entering=false;
+  showEntry('ready','입항 완료');
+  if(reduced)status.hidden=true;
+  else setTimeout(()=>{
+    if(status.dataset.stage==='ready')status.hidden=true;
+  },400);
 }
 function dismiss(){
   stopped=true;
+  entering=false;
   cancelAnimationFrame(raf);
   for(const dialog of [...root.querySelectorAll('dialog[open]')].reverse())dialog.close();
   root.hidden=true;
-  status.hidden=false;
 }
 canvas.addEventListener('webglcontextlost',()=>{
   dismiss();
@@ -701,6 +714,7 @@ async function refresh(){
     setTimeout(refresh,5000);
     return;
   }
+  if(root.hidden)showEntry('world','섬과 선박 정보를 불러오는 중…');
   let world;
   try{
     const res=await fetch('/api/v1/island/world',{
@@ -708,8 +722,8 @@ async function refresh(){
     });
     if(res.status===401||res.status===403){
       dismiss();
-      status.textContent=embedded?'활동을 다시 열거나 서버 역할을 확인해 주세요.':
-        '개인 링크가 만료되었거나 접근 권한이 없어요. 디스코드에서 /아일랜드를 다시 입력해 주세요.';
+      showEntry('error',embedded?'활동을 다시 열거나 서버 역할을 확인해 주세요.':
+        '개인 링크가 만료되었거나 접근 권한이 없어요. 디스코드에서 /아일랜드를 다시 입력해 주세요.');
       return;
     }
     if(!res.ok)throw new Error('Unavailable');
@@ -717,13 +731,14 @@ async function refresh(){
     if(stopped)return;
   }catch{
     if(stopped)return;
-    status.hidden=false;
-    status.textContent='실시간 지도에 연결할 수 없어요. 5초 후 다시 시도합니다.';
+    if(root.hidden)showEntry('error',ui('connection').textContent);
+    else ui('connection').hidden=false;
     setTimeout(refresh,5000);
     return;
   }
+  ui('connection').hidden=true;
   if(!renderer){
-    status.textContent='먼종별 아일랜드의 3D 모델을 불러오는 중…';
+    showEntry('models','3D 항구를 준비하는 중…');
     try{
       const {makeRenderer}=await import(harborUrl.href);
       renderer=await makeRenderer(canvas);
@@ -737,12 +752,12 @@ async function refresh(){
     const first=!state;
     if(first){w=Math.max(innerWidth,1);h=Math.max(innerHeight,1)}
     syncWorld(world);
-    status.hidden=true;
     if(root.hidden){
       root.hidden=false;
       resize();
       measurePanels();
       Object.assign(cam,targetView());
+      entering=true;
       resume();
     }
   }catch(error){
@@ -755,7 +770,7 @@ async function refresh(){
 }
 window.addEventListener('hashchange',()=>location.reload());
 async function connect(){
-  status.textContent='디스코드 계정을 확인하는 중…';
+  showEntry('account','디스코드 계정을 확인하는 중…');
   try{
     const {enterIsland}=await import(sdkUrl.href);
     token=await enterIsland(pip=>{
@@ -771,5 +786,5 @@ async function connect(){
 }
 if(embedded)connect();
 else if(/^[0-9.]+[A-Za-z0-9_-]+$/.test(token)&&token.length<=100)refresh();
-else status.textContent='디스코드에서 아일랜드 입장하기를 누르거나 /아일랜드로 개인 링크를 받아 주세요.';
+else showEntry('notice','디스코드에서 아일랜드 입장하기를 누르거나 /아일랜드로 개인 링크를 받아 주세요.');
 })();

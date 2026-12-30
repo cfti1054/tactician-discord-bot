@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>먼종별 아일랜드</title>
   <link rel="stylesheet" href="island.css">
+  <link rel="stylesheet" href="entry.css">
   <link rel="stylesheet" href="ships.css">
   <script defer src="models.js"></script>
   <script defer src="daylight.js"></script>
@@ -59,10 +60,33 @@
     <path d="M12 8v13M8 11h8M3 14q1 5 9 7 8-2 9-7M2 17l1-3 3 1m12 0 3-1 1 3"/>
   </symbol>
 </svg>
-<div id="mi-status" role="status">먼종별 아일랜드에 입항 중…</div>
+<section id="mi-status" aria-label="아일랜드 입장" data-stage="start">
+  <img class="harbor-art" src="harbor-dusk.webp" alt="" fetchpriority="high" width="1774" height="887">
+  <div class="entry-copy">
+    <svg class="north-star" viewBox="-50 -50 100 100" aria-hidden="true">
+      <circle r="36" stroke-width=".7" opacity=".65"/>
+      <circle r="32" stroke-width="2.5" stroke-dasharray=".5 4.53"/>
+      <circle r="27" stroke-width=".8"/>
+      <g stroke="none" fill="currentColor">
+        <path d="M-23-23 0-9 23-23 9 0 23 23 0 9-23 23-9 0Z" fill="#e3ac55"/>
+        <path d="M0-49 9-9 43 0 9 9 0 49-9 9-43 0-9-9Z" fill="#ffefbf"/>
+        <path d="M0 0V-49L9-9ZM0 0H43L9 9ZM0 0V49L-9 9ZM0 0H-43L-9-9Z" fill="#cd8b40"/>
+        <circle r="6" fill="#15395a"/>
+        <path d="M0-5 4 0 0 5-4 0Z" fill="#99fff5"/>
+      </g>
+    </svg>
+    <h1>먼종별 <span>아일랜드</span></h1>
+    <div class="entry-course" aria-hidden="true">
+      <div><svg><use href="#sail"/></svg></div>
+    </div>
+    <p id="mi-message" role="status">항구에 연결하는 중…</p>
+    <button id="mi-retry" class="btn" hidden>다시 시도</button>
+  </div>
+</section>
 <main id="mjb-islands" aria-label="먼종별 아일랜드 지도" hidden>
   <canvas id="mi-view" role="img" aria-label="먼종별 본섬과 음성 채널 섬, 접속한 멤버의 선박"></canvas>
   <canvas id="mi-fx" aria-hidden="true"></canvas>
+  <p id="mi-connection" role="status" hidden>실시간 지도에 연결할 수 없어요. 5초 후 다시 시도합니다.</p>
   <header class="hud top-left">
     <div class="brand-block">
       <span class="seal"><svg aria-hidden="true"><use href="#sail"/></svg></span>

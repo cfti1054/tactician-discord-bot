@@ -57,6 +57,8 @@ class IslandAssetTest(unittest.TestCase):
                     self.assertIn('id="mi-guide"', html)
                     self.assertIn('id="mi-view"', html)
                     self.assertNotIn('id="mi-day"', html)
+                    self.assertRegex(html, r'href="entry\.css\?v=[a-f0-9]+"')
+                    self.assertRegex(html, r'src="harbor-dusk\.webp\?v=[a-f0-9]+"')
                     self.assertRegex(html, r'src="daylight\.js\?v=[a-f0-9]+"')
                     self.assertRegex(html, r'src="navigation\.js\?v=[a-f0-9]+"')
                     self.assertRegex(html, r'src="world\.js\?v=[a-f0-9]+"')
@@ -93,6 +95,25 @@ class IslandAssetTest(unittest.TestCase):
             new = deploy("second")
             for asset in old:
                 self.assertNotEqual(old[asset], new[asset])
+
+    def test_entry_illustration_url_tracks_image_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp)
+            (assets / "index.html").write_text('<img src="harbor-dusk.webp">', encoding="utf-8")
+            (assets / "ships.html").write_text("", encoding="utf-8")
+
+            def deploy(content):
+                (assets / "harbor-dusk.webp").write_bytes(content)
+                with patch("island.server.STATIC_DIR", tmp), TestClient(web_app("")) as client:
+                    html = client.get("/?frame_id=f").text
+                    urls = re.findall(r'src="(harbor-dusk\.webp\?v=[a-f0-9]+)"', html)
+                    self.assertEqual(len(urls), 1)
+                    self.assertEqual(client.get("/" + urls[0]).content, content)
+                    return urls[0]
+
+            first = deploy(b"\x89\x00\x01")
+            self.assertEqual(first, deploy(b"\x89\x00\x01"))
+            self.assertNotEqual(first, deploy(b"\x89\x00\x02"))
 
 
 class IslandTest(unittest.TestCase):

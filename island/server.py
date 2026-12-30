@@ -28,7 +28,7 @@ def _entry_pages(directory: Path) -> dict[str, str]:
     """Discord 프록시에서 배포 전 파일을 재사용하지 않도록 내용별로 주소를 구분한다."""
     pages = {name: (directory / name).read_text(encoding="utf-8") for name in ("index.html", "ships.html")}
     for asset in directory.iterdir():
-        if asset.suffix not in {".js", ".css"}:
+        if asset.suffix not in {".js", ".css", ".webp"}:
             continue
         version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
         for name, html in pages.items():
