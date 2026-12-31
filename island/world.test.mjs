@@ -151,8 +151,11 @@ test('web build decodes all Blender islands, moving parts and twenty repaintable
     if (name.startsWith('Ship')) {
       const rgb = Buffer.from(colours[Number(name.slice(4))-1].slice(1),'hex');
       const paint = mesh.getAttribute('pigment').array;
-      assert.ok(paint.some((v,i)=>i%4===0 && v===rgb[0] && paint[i+1]===rgb[1] && paint[i+2]===rgb[2]),
-        name+' has an editable accent');
+      const mask = mesh.getAttribute('accentMask').array;
+      assert.equal(mask.length,count);
+      assert.ok(mask.includes(1) && mask.includes(0), name+' has an editable accent');
+      assert.ok(mask.every((v,i) => Boolean(v) === rgb.every((c,j) => c === paint[i*4+j])),
+        name+' repaints only its own accent');
       assert.ok(mesh.index.count/3 < 10000,name+' stays within the map triangle budget');
     }
     if (name.startsWith('Cove')) {

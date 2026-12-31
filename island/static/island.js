@@ -22,6 +22,39 @@ const cam={x:0,y:1.5,z:0,span:24.55,pitch,yaw};
 const fleet=new Map();
 let litRoom=-1,lightProgress=0;
 const project=(...v)=>renderer.project(...v);
+const weather=IslandWeather.conditions(null);
+let targetWeather=weather, weatherStamp=0;
+async function checkWeather(){
+  if(stopped)return;
+  if(document.hidden){
+    setTimeout(checkWeather,5000);
+    return;
+  }
+  try{
+    const res=await fetch('/api/v1/island/weather',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+    if(!res.ok)throw new Error();
+    const report=await res.json();
+    weatherStamp=report.time*1000;
+    targetWeather=IslandWeather.conditions(report);
+    const kst=new Date(weatherStamp+9*3600000).toISOString().slice(11,16);
+    ui('weather').textContent='서울 · '+targetWeather.label+' · '+kst+' 기준';
+  }catch{
+    if(!weatherStamp||Date.now()+serverOffsetMs-weatherStamp>3600000){
+      targetWeather=IslandWeather.conditions(null);
+      ui('weather').textContent='서울 날씨를 확인할 수 없어요.';
+    }
+  }finally{
+    setTimeout(checkWeather,60000);
+  }
+}
+const weatherFields=['snow','rain','cover','cloud','waves'];
+function advanceWeather(dt){
+  for(const key of weatherFields){
+    const delta=targetWeather[key]-weather[key];
+    const rate=key==='cover' ? .26 : 1.3;
+    weather[key]+=reduced||abs(delta)<.001 ? delta : delta*(1-exp(-dt*rate));
+  }
+}
 
 function overview(){
   focus=hover=preview=-1;
@@ -67,22 +100,23 @@ function channelList(){
   });
 }
 const logButton=ui('log'),captain=ui('captain'),thumbnail=ui('portrait');
-let drawnLevel,requestedLevel;
-async function drawPortrait(level){
-  if(level===drawnLevel||level===requestedLevel)return;
-  drawnLevel=null;
-  requestedLevel=level;
+let drawnPortrait,requestedPortrait;
+async function drawPortrait({level,color}){
+  const key=level+':'+(color||'');
+  if(key===drawnPortrait||key===requestedPortrait)return;
+  drawnPortrait=null;
+  requestedPortrait=key;
   thumbnail.hidden=true;
   try{
     const draw=await loadShipPreview();
-    if(captain.hidden||level!==requestedLevel)return;
-    draw(thumbnail,level-1,-.42,level===1?.62:.32,null);
-    drawnLevel=level;
+    if(captain.hidden||key!==requestedPortrait)return;
+    draw(thumbnail,level-1,-.42,level===1?.62:.32,color);
+    drawnPortrait=key;
     thumbnail.hidden=false;
   }catch{
     // Keep the painted sail and the live stats usable without a preview.
   }finally{
-    if(level===requestedLevel)requestedLevel=null;
+    if(key===requestedPortrait)requestedPortrait=null;
   }
 }
 function setLogOpen(open){
@@ -95,6 +129,21 @@ function setLogOpen(open){
 logButton.onclick=()=>setLogOpen(captain.hidden);
 ui('log-close').onclick=()=>setLogOpen(false);
 let setCatalogueLevel;
+let paintVersion=0;
+const shipColor=color=>color?parseInt(color.slice(1),16):-1;
+async function applyPaint(color){
+  const res=await fetch('/api/v1/island/ship-color',{
+    method:'POST',headers:{'X-Island-Token':token,'Content-Type':'application/json'},
+    body:JSON.stringify({color}),signal:AbortSignal.timeout(12000)
+  }).catch(()=>null);
+  if(res?.status===401||res?.status===403)throw new Error('입장 권한을 확인하고 다시 열어 주세요.');
+  if(!res?.ok)throw new Error('저장하지 못했어요. 다시 시도해 주세요.');
+  paintVersion++;
+  state.me.color=color;
+  const ship=fleet.get(state.me.id);
+  if(ship)ship.color=shipColor(color);
+  display();
+}
 function display(){
   const m=state.byId.get(follow)||state.me;
   const {trip,upgrade}=fleet.get(m.id)??{};
@@ -110,7 +159,7 @@ function display(){
   ui('hours').textContent=format(m.hours);
   ui('next').textContent=next?'다음 배 · '+ranks[level+1]:'최고 단계';
   ui('remaining').textContent=next?format(next-m.hours)+' 남음':'';
-  if(!captain.hidden)drawPortrait(m.level);
+  if(!captain.hidden)drawPortrait(m);
   const pct=next?Math.floor((m.hours-levels[level])/(next-levels[level])*100):100;
   ui('percent').textContent=pct+'%';
   ui('meter').setAttribute('aria-valuenow',pct);
@@ -126,7 +175,7 @@ function display(){
     '음성 채널에 접속하면 내 배가 나타나요.';
   for(const id of ['mode','owner','hours','news'])ui(id).title=ui(id).textContent;
   if(ui('ports').open)channelList();
-  if(ui('guide').open)setCatalogueLevel(state.me.level);
+  if(ui('guide').open)setCatalogueLevel(state.me.level,state.me.color);
 }
 for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','settings']]){
   const drawer=ui(panel);
@@ -134,8 +183,8 @@ for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','sett
     setLogOpen(false);
     if(panel==='ports')channelList();
     if(panel==='guide'){
-      setCatalogueLevel??=mountShipCatalogue(drawer.querySelector('.catalogue'));
-      setCatalogueLevel(state.me.level);
+      setCatalogueLevel??=mountShipCatalogue(drawer.querySelector('.catalogue'),applyPaint);
+      setCatalogueLevel(state.me.level,state.me.color);
     }
     drawer.showModal();
   };
@@ -323,6 +372,7 @@ function syncWorld(world){
       fleet.set(user.id,ship);
     }
     ship.user=user;
+    ship.color=shipColor(user.color);
     ship.own=user.id===state.me.id;
     ship.upgrade=nextUpgrade(old,user,ship.upgrade,reduced);
     ship.mesh.geometry=renderer.models['Ship'+(ship.upgrade?.from??user.level)];
@@ -379,18 +429,28 @@ function moveShips(dt){
         o.wake=shift.wake;
       }
     }
-    const bob=reduced?0:.036*sin(t*1.92+i++*1.9);
+    const bob=reduced?0:.036*sin(t*1.92+i++*1.9)*(1-.75*weather.waves);
     const d=angle-o.mesh.rotation.y;
     o.mesh.rotation.y+=Math.atan2(sin(d),cos(d))*(reduced?1:1-exp(-dt*10));
-    o.mesh.rotation.x=bob;o.mesh.rotation.z=bob*.65;
+    let lift=0,roll=0,trim=0;
+    const heading=o.mesh.rotation.y;
+    if(weather.waves){
+      const {height,dx,dz}=renderer.surfaceAt(x,z);
+      lift=height;
+      // Resolve the local surface gradient along the beam and keel.
+      roll=-Math.atan(dx*sin(heading)+dz*cos(heading))*.83;
+      trim=Math.atan(dx*cos(heading)-dz*sin(heading))*.66;
+    }
+    o.mesh.rotation.x=bob+roll;o.mesh.rotation.z=bob*.65+trim;
     // Let an incoming hull finish fading in before starting its reveal.
     if(o.upgrade&&o.opacity===1&&advanceUpgrade(o.upgrade,t)){
       o.mesh.geometry=renderer.models['Ship'+level];
       o.upgrade=null;
       refreshHud=true;
     }
-    o.mesh.position.set(x,hullHeight(bob,o.upgrade),z);
-    o.base.position.set(x,.008,z);o.base.rotation.order='YXZ';o.base.rotation.y=o.mesh.rotation.y;
+    o.mesh.position.set(x,lift+hullHeight(bob,o.upgrade),z);
+    o.base.position.set(x,lift+.008,z);
+    o.base.rotation.set(-PI/2+roll,heading,trim,'YZX');
   }
   if(refreshHud)display();
 }
@@ -471,6 +531,7 @@ function overlay(opacity){
   ctx.setTransform(scale,0,0,scale,0,0);
   ctx.clearRect(0,0,w,h);
   targets=[];
+  if(!reduced)IslandWeather.precipitation(ctx,w,h,t,weather,quality===2||ratio<.79);
   if(focus===WRECK)return;
   const u=h/cam.span;
   effects(u);
@@ -662,6 +723,8 @@ function frame(now){
   const dt=Math.min(.12,elapsed/1000);
   if(!reduced)t+=dt;
   stats(now);
+  advanceWeather(dt);
+  renderer.setWeather(weather,t);
   moveShips(dt);
   const light=islandLightingAt(Date.now()+serverOffsetMs);
   mood=light.period;
@@ -718,6 +781,7 @@ async function refresh(){
   }
   if(root.hidden)showEntry('world','섬과 선박 정보를 불러오는 중…');
   let world;
+  const version=paintVersion;
   try{
     const res=await fetch('/api/v1/island/world',{
       headers:{'X-Island-Token':token},cache:'no-store',signal:AbortSignal.timeout(12000)
@@ -730,6 +794,11 @@ async function refresh(){
     }
     if(!res.ok)throw new Error('Unavailable');
     world=await res.json();
+    // An older in-flight snapshot must not undo a successful save.
+    if(version!==paintVersion){
+      const me=world.members.find(m=>m.id===world.self_id);
+      if(me)me.color=state.me.color;
+    }
     if(stopped)return;
   }catch{
     if(stopped)return;
@@ -754,6 +823,7 @@ async function refresh(){
     const first=!state;
     if(first){w=Math.max(innerWidth,1);h=Math.max(innerHeight,1)}
     syncWorld(world);
+    if(first)checkWeather();
     if(root.hidden){
       root.hidden=false;
       resize();

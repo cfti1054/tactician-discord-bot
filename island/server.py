@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import math
 import os
 import socket
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -18,6 +21,27 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TIMEOUT = httpx.Timeout(10.0, connect=3.0)
 WORLD = "/api/v1/island/world"
 ACTIVITY = "/api/v1/island/activity"
+SHIP_COLOR = "/api/v1/island/ship-color"
+WEATHER = "/api/v1/island/weather"
+SEOUL = {
+    "latitude": 37.5665, "longitude": 126.9780,
+    "current": "weather_code,snowfall,snow_depth,rain,showers,wind_speed_10m",
+    "timeformat": "unixtime", "wind_speed_unit": "kmh",
+}
+
+
+def _conditions(data: dict) -> dict:
+    current = data["current"]
+    stamp, code = current["time"], current["weather_code"]
+    if type(code) not in (int, float) or code not in range(100) or type(stamp) is not int:
+        raise ValueError("Invalid weather report")
+    if not -900 <= time.time() - stamp <= 3600:
+        raise ValueError("Expired weather report")
+    result = {"time": stamp, "code": int(code)}
+    for field in ("snowfall", "snow_depth", "rain", "showers", "wind_speed_10m"):
+        value = current.get(field)
+        result[field] = value if isinstance(value, (int, float)) and math.isfinite(value) and value > 0 else 0
+    return result
 
 
 def _bot_url() -> str:
@@ -47,6 +71,26 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
 
     app = FastAPI(title="먼종별 아일랜드", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     pages = _entry_pages(Path(STATIC_DIR))
+    weather_lock = asyncio.Lock()
+    report = None
+    next_check = 0.0
+
+    @app.get(WEATHER)
+    async def seoul_weather() -> Response:
+        # One request per process, independent of the authenticated world poll.
+        nonlocal report, next_check
+        async with weather_lock:
+            if time.monotonic() >= next_check:
+                try:
+                    res = await client.get("https://api.open-meteo.com/v1/forecast", params=SEOUL, timeout=4)
+                    res.raise_for_status()
+                    report = _conditions(res.json())
+                    next_check = time.monotonic() + 300
+                except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                    next_check = time.monotonic() + 60
+        if not report or time.time() - report["time"] > 3600:
+            return JSONResponse({"detail": "서울 날씨를 확인할 수 없습니다."}, status_code=503)
+        return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
     @app.get("/")
     @app.get("/index.html")
@@ -62,10 +106,18 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
         return {"status": "ok", "bot_api": bool(base)}
 
     @app.post(ACTIVITY)
+    @app.post(SHIP_COLOR)
     @app.get(WORLD)
     async def proxy(request: Request) -> Response:
         if not base:
             return JSONResponse({"detail": "봇 주소(BOT_API_URL)가 설정되지 않았습니다."}, status_code=503)
+        path = request.url.path
+        headers = {}
+        if path != ACTIVITY:
+            token = request.headers.get("x-island-token", "")
+            if not token or not token.isascii() or len(token) > 100:
+                return JSONResponse({"detail": "개인 링크가 필요합니다."}, status_code=401)
+            headers["X-Island-Token"] = token
         try:
             if request.method == "POST":
                 body = bytearray()
@@ -73,12 +125,11 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
                     if len(body) + len(chunk) > 2048:
                         return Response(status_code=413)
                     body.extend(chunk)
-                res = await client.post(base + ACTIVITY, content=bytes(body), headers={"Content-Type": "application/json"})
+                headers["Content-Type"] = "application/json"
+                res = await client.post(base + (ACTIVITY if path == ACTIVITY else SHIP_COLOR),
+                                        content=bytes(body), headers=headers)
             else:
-                token = request.headers.get("x-island-token", "")
-                if not token or not token.isascii() or len(token) > 100:
-                    return JSONResponse({"detail": "개인 링크가 필요합니다."}, status_code=401)
-                res = await client.get(base + WORLD, headers={"X-Island-Token": token})
+                res = await client.get(base + WORLD, headers=headers)
         except httpx.HTTPError:
             return JSONResponse({"detail": "봇 서버에 연결하지 못했습니다."}, status_code=502)
         return Response(res.content, status_code=res.status_code, media_type="application/json",

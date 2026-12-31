@@ -8,6 +8,9 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
 #paint { font-size:.84rem; color:#bdd3dc }
 #paint button { background:var(--paint,conic-gradient(#ff7444, #ffbb38, #2fb7aa, #69c9ef, #bd81ff, #ff7444)); width:22px; height:22px; border-radius:100%; border:2px solid #123342; cursor:pointer }
 #paint button[aria-pressed=true] { box-shadow:0 0 0 2px #fff }
+.paint-actions:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0; color:#b4cedb; font-size:.82rem; word-break:keep-all }
+#apply-paint { flex:none; background:var(--mint); color:#063e42; font-weight:700 }
+#apply-paint:disabled { background:#183644; color:#abc6cd; cursor:default }
 #fleet { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(9px,1.2vw,16px) }
 .ship, .ship-detail {
   color:var(--foreground);

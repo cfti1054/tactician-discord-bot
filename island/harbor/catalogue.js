@@ -1,26 +1,25 @@
 import * as T from 'three';
 import {loadModels} from './render.js';
-import accents from './ship-colors.json';
 
 export async function createShipPreview() {
   const models = await loadModels();
   const renderer = new T.WebGLRenderer({alpha:true, antialias:true});
   const camera = new T.OrthographicCamera(-2, 2, 2, -2, .1, 24);
   const scene = new T.Scene();
-  const source = new T.Color();
   const accent = new T.Color();
   // Keep the map's shared vertex colours immutable. Preview tints only affect this material.
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: {source:{value:source}, accent:{value:accent}, eye:{value:camera.position}},
+    uniforms: {accent:{value:accent}, eye:{value:camera.position}},
     vertexShader: `
       attribute vec4 pigment;
-      uniform vec3 source, accent;
+      attribute float accentMask;
+      uniform vec3 accent;
       varying vec3 coord, paint;
       varying float glow;
       void main() {
         coord = position;
-        paint = distance(pigment.rgb, source) < .001 ? accent : pigment.rgb;
+        paint = accentMask > .5 && accent.r >= 0. ? accent : pigment.rgb;
         glow = pigment.a;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
@@ -77,9 +76,8 @@ export async function createShipPreview() {
     camera.right=x+frame*aspect; camera.left=x-frame*aspect;
     camera.updateProjectionMatrix();
     // The shader and pigment attribute both use display-space RGB.
-    source.setHex(parseInt(accents[index].slice(1),16), T.LinearSRGBColorSpace);
     if (color) accent.setHex(parseInt(color.slice(1), 16), T.LinearSRGBColorSpace);
-    else accent.copy(source);
+    else accent.setRGB(-1,-1,-1);
     if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
       renderer.setSize(width, height, false);
     }

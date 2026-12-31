@@ -4,8 +4,10 @@ import {channelLife} from './channel-life.js'
 import {sailingCourses} from './courses.js'
 import {upgradeLights} from './upgrade.js'
 import {wakeField} from './wake.js'
+import {swellField, swellVertex, exposureAt} from './swell.js'
 import {reefGeometry, reefFootprints} from './reef-mesh.js'
 import parts from './parts.json'
+import accents from './ship-colors.json'
 import port from './port.bin.gz'
 import sea from './ocean.gz'
 
@@ -33,6 +35,16 @@ function decode(bytes) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.BufferAttribute(position, 3))
     geo.setAttribute('pigment', new T.BufferAttribute(pigment, 4, true))
+    if (name.startsWith('Ship')) {
+      // Match the same paintable faces as the catalogue, once per hull.
+      const source = parseInt(accents[Number(name.slice(4))-1].slice(1), 16)
+      const mask = new Uint8Array(count)
+      for (let i=0; i<count; i++) {
+        const k=i*4
+        mask[i] = ((pigment[k]<<16) | (pigment[k+1]<<8) | pigment[k+2]) === source
+      }
+      geo.setAttribute('accentMask', new T.BufferAttribute(mask, 1))
+    }
     const Index = count > 65535 ? Uint32Array : Uint16Array
     const offset = at % Index.BYTES_PER_ELEMENT
     const next = at + indices * Index.BYTES_PER_ELEMENT
@@ -51,6 +63,7 @@ export function loadModels() {
 
 const common=`
 uniform float tm,mood,sunrise;
+uniform float cloud,cover,waves;
 uniform highp sampler2DShadow shades;
 uniform sampler2D grain;
 uniform mat4 light;
@@ -78,6 +91,9 @@ float beam(vec3 p) {
 `
 const landVert=`
 attribute vec4 pigment;
+#ifdef SHIP
+  attribute float accentMask;
+#endif
 #ifdef UPGRADE
   varying vec3 reveal;
 #endif
@@ -92,10 +108,10 @@ varying vec3 pos;
 void main(){
   vec4 p=vec4(position,1.);
   #ifdef UPGRADE
-    reveal=vec3(position.y-instanceColor.r,instanceColor.gb);
+    reveal=vec3(position.y-instanceColor.g,sign(instanceColor.b),abs(instanceColor.b)-1.);
   #endif
   #ifdef ARRIVING
-    opacity=instanceColor.r;
+    opacity=instanceColor.g;
   #endif
   #ifdef CHANNEL
     // Only the end-of-pier lens should be bright in full daylight.
@@ -106,6 +122,12 @@ void main(){
   #endif
   p=modelMatrix*p;
   pos=p.xyz; paint=pigment;
+  #ifdef SHIP
+    // One float holds all 24 RGB bits, leaving room for arrival and upgrade data.
+    if(accentMask>.5 && instanceColor.r>=0.){
+      paint.rgb=mod(floor(instanceColor.r/vec3(65536.,256.,1.)),256.)/255.;
+    }
+  #endif
   gl_Position=projectionMatrix*viewMatrix*p;
 }`
 const landFrag=common+`
@@ -120,7 +142,11 @@ const landFrag=common+`
 #endif
 varying vec4 paint;
 void main(){
-  if(pos.y<-.008) discard;
+  #ifdef SHIP
+    if(pos.y<-.008-.48*waves) discard;
+  #else
+    if(pos.y<-.008) discard;
+  #endif
   #ifdef UPGRADE
     // Complementary cuts keep the original sails above the moving light
     // and the new hull below it, including in the water reflection.
@@ -141,6 +167,16 @@ void main(){
   float up=N.y*.5+.5;
   float heightMask=smoothstep(.02,.64,pos.y);
   vec3 base=paint.rgb*(1.+weather*(.73+.67*plant));
+  #if !defined(SHIP) && !defined(CASCADE)
+    // Leave vertical walls, glazed windows and the waterline exposed.
+    if(cover>0.){
+      float slope=N.y+.35*(moss.r-.5)+.18*(mineral.b-.5);
+      float settled=smoothstep(.17,.78,slope)*smoothstep(.02,.28,pos.y);
+      float snow=settled*(1.-step(.96,paint.a))*smoothstep(.0,.84,cover+.48*(moss.g-.5));
+      base=mix(base,vec3(.84,.93,1.)*(.92+.12*mineral.r),snow);
+      plant*=1.-snow;
+    }
+  #endif
   vec3 jitter=vec3(mineral.rg,moss.b)-.5;
   N=normalize(N+jitter*(.21+.38*plant));
   float d=max(dot(L,N),0.);
@@ -148,6 +184,8 @@ void main(){
   float sheen=pow(max(dot(N,normalize(V+L)),0.),26.);
   vec3 ambience=sky(vec3(.39,.545,.72),vec3(.575,.402,.535),vec3(.205,.305,.52));
   vec3 glow=sky(vec3(1.,.86,.61),vec3(1.25,.648,.226),vec3(.16,.30,.46));
+  glow*=1.-.54*cloud;
+  ambience=mix(ambience,ambience.bgr*vec3(.81,.98,1.3),cloud*.29);
   vec3 bounced=ambience*mix(.69,1.11,up);
   bounced+=vec3(.112,.084,.049)*(1.-up)+vec3(.005,.134,.15)*(1.-heightMask);
   vec3 color=base*sqrt(bounced*bounced+glow*glow*(d*sun));
@@ -195,12 +233,34 @@ void main(){
   #endif
 }`
 const seaFrag=common+`
+varying vec3 surface;
+uniform float rain;
 uniform sampler2D shore,mirror,wakes;
 uniform bool disturbed;
 uniform vec3 highlight;
 uniform vec2 resolution;
 uniform float mirrorZoom;
 uniform vec2 shoreWidth;
+// A pair of expanding capillary rings per impact. Jitter the position
+// again each cycle and fade the rings before they reach the cell edge.
+vec2 impact(vec2 p,float pixel){
+  vec2 q=p*2.1;
+  vec2 id=floor(q);
+  vec3 seed=fract(vec3(id.xyx)*vec3(.1031,.1030,.0973));
+  seed+=dot(seed,seed.yzx+33.33);
+  seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+  float cycle=tm*(.86+.63*seed.z)+seed.x;
+  float age=fract(cycle);
+  vec2 centre=.21+.58*fract(seed.yz+floor(cycle)*vec2(.618,.382));
+  vec2 delta=fract(q)-centre;
+  float radius=length(delta);
+  float phase=radius-.35*age;
+  float fade=(1.-smoothstep(.13,.7,age))*(1.-smoothstep(.15,.21,radius));
+  float width=.021+min(.05,pixel);
+  float front=exp(-pow(abs(phase)/width,2.));
+  float back=exp(-pow(abs(phase+.061)/width,2.));
+  return delta/max(radius,.01)*(front-.58*back)*fade;
+}
 void main(){
   vec2 p=pos.xz,uv=gl_FragCoord.xy/resolution;
   float t=tm*.032;
@@ -231,6 +291,36 @@ void main(){
   col+=sky(vec3(.124,.195,.246),vec3(.57,.25,.11),vec3(.046,.14,.24))*ray;
   col+=sky(vec3(.17,.21,.159),vec3(.49,.29,.059),vec3(.078,.177,.289))*lightLine;
   vec2 distortion=vec2(wave.b-.5,small.g+wave.r-1.)*vec2(.029,.049);
+  float crest=0., glint=0., fresnel=0.;
+  if(waves>0.){
+    float pixel=length(fwidth(p));
+    vec2 windUV=vec2(.91*p.x-.41*p.y,.41*p.x+.91*p.y);
+    vec2 grainUV=windUV*vec2(.16,.36)-tm*vec2(.008,.13)+.045*swell.gb+.014*wave.gb;
+    vec2 capillary=texture2D(grain,grainUV).gb-.5;
+    vec2 rough=.24*(wave.gb-.5)+.18*(small.rg-.5)+.15*capillary;
+    if(rain>0. && pixel<.05){
+      vec2 ring=impact(p,pixel)*rain*(1.-smoothstep(.012,.05,pixel));
+      rough+=ring*.43;
+      col+=vec3(.16,.22,.25)*length(ring);
+    }
+    vec2 slope=surface.yz+rough*waves;
+    vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
+    vec3 eye=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+    vec3 reflected=reflect(-eye,normal);
+    fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+    float sunDot=max(0.,dot(reflected,normalize(vec3(-.83,1.,.48))));
+    glint=pow(sunDot,96.)*(1.-.7*cloud);
+    vec2 tilt=(mat3(viewMatrix)*vec3(slope.x,0.,slope.y)).xy;
+    distortion+=clamp(.085*tilt,vec2(-.024),vec2(.024));
+    float facing=dot(normal,vec3(-.77,0.,.64));
+    col*=1.+facing*1.14+surface.x*.64-.18*waves;
+    vec3 haze=sky(vec3(.52,.70,.79),vec3(.64,.45,.43),vec3(.14,.27,.42));
+    col=mix(col,haze,waves*min(.74,.025+1.06*fresnel));
+    // Only concentrated peaks overturn. The steeper face goes white
+    // first and the aerated water disperses behind it.
+    float peak=surface.x+.38*length(surface.yz)+waves*(.29*(wave.r-.5)+.13*(small.g-.5));
+    crest=smoothstep(.165,.31,peak)*smoothstep(.02,.18,surface.x+.06);
+  }
   vec4 trail=vec4(0.);
   if(disturbed){
     trail=texture2D(wakes,uv);
@@ -244,12 +334,15 @@ void main(){
   vec4 ref=texture2D(mirror,mirrorUV);
   // The mirror is cleared to transparent black. Blended ships already
   // contribute premultiplied colour, so apply their opacity just once.
-  col=col*(1.-ref.a*.49)+ref.rgb*.49;
+  float reflectivity=.49+waves*(.31*fresnel-.09);
+  col=col*(1.-ref.a*reflectivity)+ref.rgb*reflectivity;
+  col*=1.-cloud*vec3(.16,.13,.075);
   col*=.765+.235*sun;
   col+=vec3(.59,.39,.16)*beam(pos)*smoothstep(.68,1.78,mood);
   float flash=smoothstep(.718,.818,.51*wave.g+.38*small.b+.11*swell.b+.085*lightLine);
-  col+=sky(vec3(.54,.73,.81),vec3(1.,.822,.541),vec3(.29,.51,.718))*(.63+lightLine)*flash;
-  float wash=d-.099*sin(tm*1.69+swell.g*7.)-.21*(wave.r-.5);
+  col+=sky(vec3(.54,.73,.81),vec3(1.,.822,.541),vec3(.29,.51,.718))*((.63+lightLine)*flash*(1.-.76*waves)+glint);
+  float surge=sin(tm*1.69+swell.g*7.+waves*(.42*p.x+.65*p.y+2.8*swell.r));
+  float wash=d-(.099+.31*waves)*surge-.21*(wave.r-.5);
   float rim=1.-smoothstep(.048,.174,abs(wash-.058));
   float curls=1.-smoothstep(.01,.12,abs(wash-.57-.16*sin(tm*1.92+p.x*.9+p.y*.8)));
   float foam=clamp(rim*(.47+.74*small.r)+curls*max(0.,wave.g-.37)+.46*caustic*beach,0.,1.);
@@ -263,6 +356,13 @@ void main(){
   float lace=texture2D(grain,p*.229+vec2(.27,-.71)*t+.042*wave.rg).g;
   float breaker=abs(d-.42+.38*sin(tm*1.3+p.y*.67+swell.g*5.)-.26*wave.g);
   foam+=.36*(1.-smoothstep(.08,.31,breaker))*smoothstep(.36,.74,lace+.078*wave.a);
+  if(waves>0.){
+    vec4 bubbles=texture2D(grain,p*.53-vec2(.031,.069)*tm+.17*wave.rg);
+    float froth=smoothstep(.29,.72,.53*lace+.27*small.g+.2*bubbles.b);
+    foam+=waves*crest*(.09+.84*froth+.32*bubbles.a);
+    float surf=1.-smoothstep(.08,.52,abs(wash-.48-.3*swell.g));
+    foam+=waves*surf*froth*(.55+.38*surge);
+  }
   foam=clamp(foam,0.,1.);
   col=mix(col,sky(vec3(.895,1.,.983),vec3(.97,.899,.74),vec3(.311,.651,.756)),foam);
   // Use the actual signed coast distance, so the light follows every inlet.
@@ -338,13 +438,6 @@ function shorelineMap(sites, reefs, tiles, previous) {
   return {texture: previous, width: new T.Vector2(width, reefWidth)}
 }
 
-const seaVertex = `
-varying vec3 pos;
-void main(){
-  pos = vec3(position.x, 0., position.y);
-  gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.);
-}`
-
 export async function makeRenderer(canvas) {
   const [models, terrain] = await Promise.all([loadModels(), unzip(sea)])
   const gfx = new T.WebGLRenderer({canvas, alpha: false, antialias: true, powerPreference: 'high-performance'})
@@ -362,8 +455,10 @@ export async function makeRenderer(canvas) {
     offset += n*n
     return tex
   })
+  const swell = swellField()
   const params = {
-    tm: 0, mood: 0, sunrise: 0,
+    grid: new T.Vector4(), gridStep: new T.Vector2(), spectrum: swell.spectrum, rain: 0,
+    tm: 0, mood: 0, sunrise: 0, cloud: 0, cover: 0, waves: 0,
     highlight: new T.Vector3(), detail:1,
     shades: depth.depthTexture, mirror: mirror.texture,
     resolution: new T.Vector2(), beacon: new T.Vector3(...lamp), mirrorZoom: mirror.zoom,
@@ -382,7 +477,8 @@ export async function makeRenderer(canvas) {
   const life = channelLife(uniforms)
   const courses = sailingCourses(uniforms.tm)
   const upgrades = upgradeLights()
-  const upgrading = shader(landVert, landFrag, {UPGRADE:1})
+  const painted = shader(landVert, landFrag, {SHIP:1})
+  const upgrading = shader(landVert, landFrag, {SHIP:1, UPGRADE:1})
   const home = new T.Group(), coves = new T.Group()
   const rotor = new T.Mesh(models.Rotor, pigment)
   rotor.position.set(4.765, 4.6, -.325)
@@ -391,19 +487,21 @@ export async function makeRenderer(canvas) {
   home.add(new T.Mesh(models.Port, pigment), rotor,
     new T.Mesh(models.Falls, shader(landVert, landFrag, {CASCADE: 1})))
   const rocks = new T.Mesh(new T.BufferGeometry(), pigment)
-  const ocean = new T.Mesh(new T.PlaneGeometry(8192, 8192), shader(seaVertex, seaFrag))
+  const flat = new T.PlaneGeometry(1,1)
+  const grids = [new T.PlaneGeometry(1,1,176,128), new T.PlaneGeometry(1,1,96,72)]
+  const ocean = new T.Mesh(flat, shader(swellVertex, seaFrag))
   ocean.layers.set(1)
   life.mesh.layers.set(1)
   ocean.frustumCulled = false
   ocean.renderOrder = 3
   // Draw only the nearest surface of a translucent vessel. Without this
   // depth pass, overlapping sails, planks and rigging look opaque too soon.
-  const hullDepth = shader(landVert, `varying vec3 pos; void main(){
-    if(pos.y<-.008) discard;
+  const hullDepth = shader(landVert, `uniform float waves; varying vec3 pos; void main(){
+    if(pos.y<-.008-.48*waves) discard;
     gl_FragColor=vec4(0.);
   }`)
   hullDepth.setValues({transparent:true, colorWrite:false, forceSinglePass:true})
-  const arriving = shader(landVert, landFrag, {ARRIVING:1})
+  const arriving = shader(landVert, landFrag, {SHIP:1, ARRIVING:1})
   arriving.setValues({transparent:true, depthWrite:false, forceSinglePass:true})
   // Only the contact shadow follows the hull. Wakes stay in the water.
   const shadow = new T.ShaderMaterial({
@@ -423,9 +521,9 @@ export async function makeRenderer(canvas) {
   // Parked ships still share one draw per level. The two extra passes are
   // used only for levels with active arrivals, never per individual ship.
   const fleet = new Set(), ink = new T.Color()
-  const batches = new Map([pigment,shadow,hullDepth,arriving,upgrading].map(m=>[m,new Map()]))
+  const batches = new Map([painted,shadow,hullDepth,arriving,upgrading].map(m=>[m,new Map()]))
   function vessel(level) {
-    const mesh = new T.Mesh(models['Ship'+level], pigment), base = new T.Mesh(plane, shadow)
+    const mesh = new T.Mesh(models['Ship'+level], painted), base = new T.Mesh(plane, shadow)
     base.rotation.x = -PI/2
     const ship = {mesh, base, opacity:1}
     fleet.add(ship)
@@ -461,20 +559,20 @@ export async function makeRenderer(canvas) {
     underway.length = changing.length = 0
     for (const batch of ships.children) batch.count = 0
     for (const ship of fleet) {
-      const {mesh,base,opacity} = ship
+      const {mesh,base,opacity,color=-1} = ship
       if (!mesh.visible || opacity<=0) continue
       if (ship.course) underway.push(ship)
       if (ship.wake) wakes.record(ship,uniforms.tm.value)
       mesh.updateMatrix()
       if (opacity<1) {
         append(mesh,hullDepth)
-        append(mesh,arriving,opacity)
+        append(mesh,arriving,color,opacity)
       } else if (ship.upgrade) {
         const {to,cut,glow} = ship.upgrade
-        append(mesh,upgrading,cut,1,glow)
-        append({geometry:models['Ship'+to],matrix:mesh.matrix},upgrading,cut,-1,glow)
+        append(mesh,upgrading,color,cut,1+glow)
+        append({geometry:models['Ship'+to],matrix:mesh.matrix},upgrading,color,cut,-1-glow)
         changing.push(ship)
-      } else append(mesh,pigment)
+      } else append(mesh,painted,color)
       if (base.visible) {
         base.updateMatrix()
         append(base,shadow,opacity)
@@ -601,6 +699,19 @@ export async function makeRenderer(canvas) {
       h*.5 - (x*a[1]+y*a[5]+z*a[9]+a[13])*scale]
   }
 
+  function setWeather({cloud,cover,waves,rain},t=0) {
+    if (cloud!==uniforms.cloud.value || cover!==uniforms.cover.value) mirror.invalidate()
+    if (waves) swell.advance(t)
+    uniforms.cloud.value = cloud
+    uniforms.cover.value = cover
+    uniforms.waves.value = waves
+    uniforms.rain.value = rain
+  }
+
+  function surfaceAt(x,z) {
+    return swell.sample(x,z,uniforms.waves.value*exposureAt(shore,x,z))
+  }
+
   function draw(t, c, mood, morning, low, hover = -1, amount = 0) {
     const atWreck = !!wreck && Math.hypot(c.x-wreck.x,c.z-wreck.z)<8
     if (atWreck !== nearWreck) {
@@ -616,6 +727,12 @@ export async function makeRenderer(canvas) {
     uniforms.sunrise.value = morning
     rotor.rotation.z = t * .42 + .32
     pose(c)
+    const offset = c.y/Math.tan(c.pitch)
+    params.grid.set(c.x-sin(c.yaw)*offset, c.z-cos(c.yaw)*offset,
+      2*camera.right+.2, c.span/sin(c.pitch)+4)
+    ocean.geometry = uniforms.waves.value ? grids[low ? 1 : 0] : flat
+    const {widthSegments,heightSegments}=ocean.geometry.parameters
+    params.gridStep.set(params.grid.z/widthSegments,params.grid.w/heightSegments)
     updateFleet()
 
     uniforms.disturbed.value = wakes.render(gfx,camera,low)
@@ -623,5 +740,5 @@ export async function makeRenderer(canvas) {
     gfx.render(scene, camera)
   }
 
-  return {gfx, models, project, draw, size, layout, vessel, removeVessel, lamp}
+  return {gfx, models, project, draw, size, layout, vessel, removeVessel, setWeather, surfaceAt, lamp}
 }

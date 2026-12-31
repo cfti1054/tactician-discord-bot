@@ -3,6 +3,7 @@
 import asyncio
 import os
 from datetime import datetime
+from typing import Literal, Optional
 
 import aiohttp
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
@@ -18,6 +19,10 @@ router = APIRouter(prefix="/island", tags=["island"])
 class ActivityLogin(BaseModel):
     code: str = Field(min_length=1, max_length=1024)
     guild_id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
+class ShipPaint(BaseModel):
+    color: Optional[Literal["#ff7444", "#ffbb38", "#2fb7aa", "#69c9ef", "#bd81ff", "#ef80b3"]] = Field(...)
 
 
 def _guild(bot, guild_id: int):
@@ -78,14 +83,28 @@ async def activity(login: ActivityLogin, response: Response, bot=Depends(get_bot
     return {"access_token": access, "token": token}
 
 
-@router.get("/world")
-async def world(response: Response, token: str = Header("", alias="X-Island-Token"), bot=Depends(get_bot)):
+def _viewer(bot, token: str):
     identity = read_token(token)
     if identity is None:
         raise HTTPException(401, "디스코드에서 /아일랜드 링크를 다시 받아 주세요.")
     guild_id, user_id = identity
     guild, tracker = _guild(bot, guild_id)
-    viewer = _member(guild, tracker, user_id)
+    return guild, tracker, _member(guild, tracker, user_id)
+
+
+@router.post("/ship-color")
+async def ship_color(paint: ShipPaint, response: Response,
+                     token: str = Header("", alias="X-Island-Token"), bot=Depends(get_bot)):
+    guild, tracker, viewer = _viewer(bot, token)
+    await tracker.store.set_ship_color(guild.id, viewer.id, paint.color)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"color": paint.color}
+
+
+@router.get("/world")
+async def world(response: Response, token: str = Header("", alias="X-Island-Token"), bot=Depends(get_bot)):
+    guild, tracker, viewer = _viewer(bot, token)
+    guild_id, user_id = guild.id, viewer.id
 
     response.headers["Cache-Control"] = "private, no-store"
     now = datetime.now(KST)
@@ -103,6 +122,7 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
         return {
             "id": str(member.id),
             "name": member.display_name,
+            "color": tracker.store.ship_color(guild_id, member.id),
             "channel_id": channel_id,
             "seconds": totals.get(member.id, 0) + elapsed,
             "muted": bool(voice and (voice.self_mute or voice.mute)),
