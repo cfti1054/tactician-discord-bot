@@ -252,6 +252,7 @@ h1 {font-size:clamp(19px,2vw,25px);letter-spacing:-.055em;color:white;margin-bot
 .quality button[aria-pressed=true] {background:var(--mint);color:#093245}
 #mi-stats {color:var(--gold)}
 #mi-clock {color:var(--mint);font-size:14px}
+#mi-settings a {color:var(--mint)}
 @media(max-width:720px),(max-height:560px) {
   .bottom-right,.logbook {--control-size:40px}
   .hud.bottom-right>button {width:114px;gap:7px}

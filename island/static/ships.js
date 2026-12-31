@@ -1,6 +1,6 @@
 const harborUrl = new URL(document.currentScript.dataset.harborSrc, document.currentScript.src);
 
-function mountShipCatalogue(catalogue) {
+function mountShipCatalogue(catalogue, applyPaint) {
   'use strict';
   const { levels, ranks } = IslandModels;
   catalogue.innerHTML = `
@@ -16,6 +16,10 @@ function mountShipCatalogue(catalogue) {
     </div>
     <div id="paint" role="group" aria-label="미리보기 색상"><span>선박 색상</span></div>
   </header>
+  <div class="paint-actions" hidden>
+    <span id="paint-status" role="status"></span>
+    <button type="button" id="apply-paint" class="btn" disabled>내 배에 적용</button>
+  </div>
   <p class="hint">누적 음성 시간에 따라 배가 성장해요. 배를 선택하면 확대해서 돌려볼 수 있어요.</p>
   <p id="preview-status" role="status" class="hint">선박을 불러오는 중…</p>
   <section id="fleet" aria-label="단계별 선박"></section>
@@ -63,7 +67,44 @@ function mountShipCatalogue(catalogue) {
   const homeAngle = .28;
   const homePitch = .32;
   let index = 0, angle = homeAngle, pitch = homePitch;
-  let draw, paint = null;
+  let draw, paint = null, saved = null, saving = false;
+  const apply = byId('apply-paint'), status = byId('paint-status');
+  function updatePaint(message) {
+    const changed = paint !== saved;
+    apply.disabled = saving || !changed;
+    status.textContent = message || (changed ? '적용하면 다른 멤버에게도 보여요.' : '현재 내 배에 적용된 색상이에요.');
+  }
+  function selectPaint(color) {
+    paint = color;
+    byId('paint').querySelectorAll('button').forEach((button,i) => {
+      button.setAttribute('aria-pressed', String(colors[i][1] === paint));
+    });
+    if (draw) {
+      redrawCards();
+      if (dialog.open) redraw();
+    }
+    updatePaint();
+  }
+  if (applyPaint) {
+    apply.parentElement.hidden = false;
+    apply.onclick = async () => {
+      if (saving || paint === saved) return;
+      saving = true;
+      const color = paint;
+      updatePaint('저장 중…');
+      let message;
+      try {
+        await applyPaint(color);
+        saved = color;
+        if (paint === color) message = '내 배에 적용했어요.';
+      } catch (error) {
+        message = error.message;
+      }
+      saving = false;
+      updatePaint(message);
+    };
+    updatePaint();
+  }
   function redraw() {
     draw(detail, index, angle, pitch, paint);
   }
@@ -102,13 +143,8 @@ function mountShipCatalogue(catalogue) {
     if (color) button.style.setProperty('--paint', color);
     button.setAttribute('aria-pressed', String(color === null));
     button.setAttribute('aria-label', name);
-    button.onclick = () => {
-      for (const other of byId('paint').querySelectorAll('button')) {
-        other.setAttribute('aria-pressed', String(other===button));
-      }
-      paint = color;
-      if (draw) redrawCards();
-    };
+    button.title = name;
+    button.onclick = () => selectPaint(color);
     byId('paint').append(button);
   }
   async function loadPreview() {
@@ -165,7 +201,13 @@ function mountShipCatalogue(catalogue) {
     event.preventDefault();
     rotateBy(...delta[event.key]);
   };
-  return function setLevel(level) {
+  return function setLevel(level, color = null) {
+    if (!saving && saved !== color) {
+      const previewing = paint !== saved;
+      saved = color;
+      if (previewing) updatePaint();
+      else selectPaint(color);
+    }
     if (myLevel === level) return;
     myLevel = level;
     cards.forEach((card,i) => {

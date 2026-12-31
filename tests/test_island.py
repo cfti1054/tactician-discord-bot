@@ -34,6 +34,7 @@ GUILD = 111222333444555666
 USER = 777888999000111222
 WORLD = "/api/v1/island/world"
 ACTIVITY = "/api/v1/island/activity"
+SHIP_COLOR = "/api/v1/island/ship-color"
 
 
 def member(uid):
@@ -265,6 +266,30 @@ class IslandTest(unittest.TestCase):
             self.assertEqual(other["seconds"], 2700)
             self.assertTrue(other["muted"] and other["stream"])
             self.assertEqual((private["id"], private["channel_id"]), ("55", "3"))
+
+    def test_paint_is_persistent_visible_to_others_and_bound_to_the_token(self):
+        self.guild.get_member = {USER: self.me, 23: self.other}.get
+        self.guild.voice_channels = [channel(1, self.me, self.other)]
+        other = {"X-Island-Token": island_link.make_token(GUILD, 23)}
+        store = self.tracker.store
+        with TestClient(web_app("http://bot", httpx.ASGITransport(app=self.api))) as client:
+            def paint(value):
+                return client.post(SHIP_COLOR, headers=self.headers, json={"color": value, "user_id": "23"})
+
+            self.assertEqual(client.post(SHIP_COLOR, json={"color": None}).status_code, 401)
+            self.assertEqual(paint("#123456").status_code, 422)
+            self.assertEqual(paint("#2fb7aa").json(), {"color": "#2fb7aa"})
+            store.load()
+            self.assertEqual(store.get_guild_stats(GUILD), {})
+            self.assertIsNone(store.ship_color(GUILD+1, USER))
+            world = client.get(WORLD, headers=other).json()
+            self.assertEqual({m["id"]: m["color"] for m in world["members"]},
+                             {str(USER): "#2fb7aa", "23": None})
+            self.assertEqual(paint(None).status_code, 200)
+            store.load()
+            self.assertIsNone(store.ship_color(GUILD, USER))
+            self.bot.command_roles.can_use.return_value = False
+            self.assertEqual(paint("#ff7444").status_code, 403)
 
     def test_private_rooms_have_islands_for_every_viewer(self):
         room = channel(10, self.other, visible=False)

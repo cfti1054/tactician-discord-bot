@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="ships.css">
   <script defer src="models.js"></script>
   <script defer src="daylight.js"></script>
+  <script defer src="weather.js"></script>
   <script defer src="channel-label.js"></script>
   <script defer src="navigation.js"></script>
   <script defer src="voyage.js"></script>
@@ -168,6 +169,8 @@
     <p id="mi-stats"></p>
     <p class="text-small">화면이 끊기면 가볍게 모드로 바꿔 보세요. 수면 반사의 해상도를 낮추고 초당 최대 30프레임으로 표시합니다.</p>
     <p id="mi-clock"></p>
+    <p id="mi-weather" class="text-small">서울 날씨 확인 중…</p>
+    <a class="text-small" href="https://open-meteo.com/" rel="noreferrer">날씨 데이터 · Open-Meteo</a>
   </dialog>
   <dialog class="drawer" id="mi-ports" aria-labelledby="mi-ports-title">
     <form method="dialog"><h2 id="mi-ports-title">음성 채널</h2><button aria-label="채널 목록 닫기"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>

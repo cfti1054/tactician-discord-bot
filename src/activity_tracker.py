@@ -65,6 +65,7 @@ MUTE_FIELDS = {
 TRACKED_FIELDS = ATTENDANCE_FIELDS + tuple(MUTE_FIELDS)
 GUILD_NAME_KEY = "_guild_name"
 ISLAND_HIDDEN_KEY = "_island_hidden_channel_ids"
+ISLAND_COLORS_KEY = "_island_ship_colors"
 ISLAND_CREATION_WINDOW = 5.0  # 진입 → 새 방 생성 → 첫 이동까지의 최대 초
 USER_NAME_KEY = "_user_name"
 # 서버 소속 정보 (API의 in_guild·role_ids로 나감). "_"로 시작해야 날짜 키로 읽히지 않는다.
@@ -303,6 +304,32 @@ class ActivityStore:
 
     def hidden_island_channels(self, guild_id: int) -> set[str]:
         return set(self.data.get(str(guild_id), {}).get(ISLAND_HIDDEN_KEY, []))
+
+    def ship_color(self, guild_id: int, user_id: int) -> Optional[str]:
+        return self.data.get(str(guild_id), {}).get(ISLAND_COLORS_KEY, {}).get(str(user_id))
+
+    async def set_ship_color(self, guild_id: int, user_id: int, color: Optional[str]) -> None:
+        # A cosmetic preference must not create an activity record.
+        previous = self.ship_color(guild_id, user_id)
+        if previous == color:
+            return
+        guild = self.data.setdefault(str(guild_id), {})
+
+        def update(value):
+            if value is not None:
+                guild.setdefault(ISLAND_COLORS_KEY, {})[str(user_id)] = value
+            else:
+                colors = guild.get(ISLAND_COLORS_KEY, {})
+                colors.pop(str(user_id), None)
+                if not colors:
+                    guild.pop(ISLAND_COLORS_KEY, None)
+
+        update(color)
+        try:
+            await self.save()
+        except OSError:
+            update(previous)
+            raise
 
     async def set_island_hidden(self, guild_id: int, channel_id: int, hidden: bool) -> None:
         """섬을 만들지 않을 채널(명령어 지정·자동 감지한 진입 채널)을 저장하거나 지운다."""
