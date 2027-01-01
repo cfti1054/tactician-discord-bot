@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TIMEOUT = httpx.Timeout(10.0, connect=3.0)
 WORLD = "/api/v1/island/world"
+RANKINGS = "/api/v1/island/rankings"
 ACTIVITY = "/api/v1/island/activity"
 SHIP_COLOR = "/api/v1/island/ship-color"
 WEATHER = "/api/v1/island/weather"
@@ -107,6 +108,7 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
 
     @app.post(ACTIVITY)
     @app.post(SHIP_COLOR)
+    @app.get(RANKINGS)
     @app.get(WORLD)
     async def proxy(request: Request) -> Response:
         if not base:
@@ -129,7 +131,7 @@ def create_app(bot_url: Optional[str] = None, transport: Optional[httpx.AsyncBas
                 res = await client.post(base + (ACTIVITY if path == ACTIVITY else SHIP_COLOR),
                                         content=bytes(body), headers=headers)
             else:
-                res = await client.get(base + WORLD, headers=headers)
+                res = await client.get(base + (RANKINGS if path == RANKINGS else WORLD), headers=headers)
         except httpx.HTTPError:
             return JSONResponse({"detail": "봇 서버에 연결하지 못했습니다."}, status_code=502)
         return Response(res.content, status_code=res.status_code, media_type="application/json",

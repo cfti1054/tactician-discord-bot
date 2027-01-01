@@ -58,7 +58,7 @@ export async function createShipPreview() {
     camera.lookAt(center);
     const aspect = width/height;
     let frame = radius*1.035, x = 0, y = 0;
-    if (canvas.id !== 'detail') {
+    if (!canvas.closest('.ship-detail')) {
       camera.updateMatrixWorld();
       const view = camera.matrixWorldInverse.elements;
       const pos = geometry.attributes.position.array;

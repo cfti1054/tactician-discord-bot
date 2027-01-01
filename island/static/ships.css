@@ -33,8 +33,8 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
 .hours { font-size:.84rem; color:#b7ced8 }
 .ship-detail { width:min(94vw,570px); padding:15px 20px 20px; max-height:94dvh }
 .ship-detail::backdrop { background:#020e19dc; backdrop-filter:blur(5px) }
-#detail { width:min(100%,54vh); margin:0 auto; touch-action:none; cursor:grab }
-#detail:active { cursor:grabbing }
+.ship-detail canvas { display:block; width:min(100%,54vh); margin:0 auto; touch-action:none; cursor:grab }
+.ship-detail canvas:active { cursor:grabbing }
 #prev,#next { font-size:26px; line-height:1; width:48px }
 .ship-detail h2 { margin:0; font-size:1.35rem }
 .ship-detail>.line:last-child { margin-top:16px }
@@ -71,7 +71,7 @@ body:not(.island) { background: radial-gradient(ellipse at 30% 0, #134152, trans
     gap:4px 16px;width:min(94vw,880px);padding:10px 16px
   }
   .ship-detail>.line:first-child { grid-column:1/-1 }
-  .ship-detail #detail { grid-column:1;grid-row:2/4;width:min(100%,72vh);align-self:center }
-  .ship-detail #detail+.line { align-self:end }
+  .ship-detail canvas { grid-column:1;grid-row:2/4;width:min(100%,72vh);align-self:center }
+  .ship-detail canvas+.line, .ship-detail canvas+h2 { align-self:end }
   .ship-detail>.line:last-child { align-self:start }
 }

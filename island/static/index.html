@@ -106,6 +106,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>
         <span>음성 채널</span>
       </button>
+      <button id="mi-trophy" aria-controls="mi-rankings" aria-haspopup="dialog" aria-label="선박 레벨 순위" title="선박 레벨 순위">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5c0 5-3 8-6 8s-6-3-6-8zM6 5H2v2c0 3 2 5 5 5M18 5h4v2c0 3-2 5-5 5M12 16v5M7 21h10"/></svg>
+        <span>레벨 순위</span>
+      </button>
     </nav>
   </header>
   <div class="hud top-right">
@@ -175,6 +179,25 @@
   <dialog class="drawer" id="mi-ports" aria-labelledby="mi-ports-title">
     <form method="dialog"><h2 id="mi-ports-title">음성 채널</h2><button aria-label="채널 목록 닫기"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
     <div id="mi-list"></div>
+  </dialog>
+  <dialog class="drawer" id="mi-rankings" aria-labelledby="mi-ranking-title">
+    <form method="dialog"><h2 id="mi-ranking-title">선박 레벨 순위</h2><button aria-label="순위 닫기"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
+    <div class="ranking-summary">
+      <span id="mi-rank-count"></span>
+      <button type="button" id="mi-my-rank" hidden></button>
+    </div>
+    <p class="text-small">같은 레벨에서는 누적 음성 시간이 긴 순서예요.</p>
+    <p id="mi-rank-status" role="status"></p>
+    <ol id="mi-rank-list" aria-label="현재 서버 멤버의 선박 레벨"></ol>
+  </dialog>
+  <dialog class="ship-detail" id="mi-rank-ship" aria-labelledby="mi-rank-owner mi-rank-vessel">
+    <div class="line">
+      <bdi id="mi-rank-owner"></bdi>
+      <button class="btn" type="button" aria-label="선박 닫기">닫기 ×</button>
+    </div>
+    <canvas width="1000" height="840" aria-label="드래그하거나 방향키로 선박 회전" tabindex="0"></canvas>
+    <h2 id="mi-rank-vessel"></h2>
+    <p class="text-small">드래그하거나 방향키로 돌려보세요.</p>
   </dialog>
   <dialog class="drawer" id="mi-guide" aria-label="선박 도감">
     <form method="dialog"><h2>선박 도감</h2><button aria-label="도감 닫기"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>

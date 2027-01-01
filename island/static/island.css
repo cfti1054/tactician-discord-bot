@@ -245,6 +245,33 @@ h1 {font-size:clamp(19px,2vw,25px);letter-spacing:-.055em;color:white;margin-bot
 #mi-list {display:grid;gap:9px}
 #mi-list button {background:#14394b;border:var(--line);padding:14px;border-radius:13px;text-align:left;overflow-wrap:anywhere}
 #mi-list small {display:block;margin-top:4px;color:#bcd9e5}
+#mi-trophy svg {color:var(--gold)}
+.ranking-summary {display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-weight:650}
+#mi-my-rank {border:1px solid #72e7d44d;border-radius:10px;background:#104145;color:var(--mint);padding:7px 12px;font-size:13px}
+#mi-my-rank:hover {background:#175758}
+#mi-rank-status:not(:empty) {margin:20px 0;color:var(--gold)}
+#mi-rank-list {padding:0;margin:15px 0 0;list-style:none;font-variant-numeric:tabular-nums}
+#mi-rank-list li {
+  display:grid;grid-template-columns:minmax(32px,auto) clamp(54px,18vw,74px) minmax(0,1fr) auto;align-items:center;
+  gap:clamp(6px,2vw,10px);padding:8px;border-bottom:var(--line);content-visibility:auto;contain-intrinsic-size:auto 78px
+}
+#mi-rank-list button {
+  display:grid;place-items:center;width:100%;aspect-ratio:1.15;cursor:zoom-in;padding:0;
+  border:1px solid #35596b;border-radius:12px;background:radial-gradient(ellipse at 50% 44%,#255a70,#0b263a)
+}
+#mi-rank-list button:hover {border-color:var(--mint)}
+#mi-rank-list button:disabled {cursor:default;color:#a7c5d3}
+#mi-rank-list button img {display:block;width:100%}
+#mi-rank-owner {color:var(--mint);max-width:calc(100% - 90px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mi-rank-ship p {margin-top:6px}
+#mi-rank-list li[aria-current] {background:#124149;box-shadow:inset 0 0 0 1px #72e7d452;border-radius:12px}
+#mi-rank-list .place {text-align:center;color:#a7c5d3;font-weight:700}
+#mi-rank-list li:nth-child(1) .place {color:var(--gold)}
+#mi-rank-list li:nth-child(2) .place {color:#dae8f7}
+#mi-rank-list li:nth-child(3) .place {color:#f4ae7f}
+#mi-rank-list bdi {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+#mi-rank-list small {display:block;margin-top:2px;color:#adcbd9}
+#mi-rank-list strong {color:var(--mint);white-space:nowrap}
 #mi-settings {inset:0 0 auto auto;padding:0 var(--right) 24px var(--left);height:auto;border-radius:0 0 0 22px}
 #mi-settings p {margin:14px 0}
 .quality {display:flex;gap:4px;border-radius:14px;padding:4px;background:#031623}
