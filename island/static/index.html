@@ -186,8 +186,10 @@
       <span id="mi-rank-count"></span>
       <button type="button" id="mi-my-rank" hidden></button>
     </div>
-    <p class="text-small">같은 레벨에서는 누적 음성 시간이 긴 순서예요.</p>
     <p id="mi-rank-status" role="status"></p>
+    <div class="rank-columns">
+      <span>순위</span><span>선박</span><span>멤버</span><span>총 누적시간</span>
+    </div>
     <ol id="mi-rank-list" aria-label="현재 서버 멤버의 선박 레벨"></ol>
   </dialog>
   <dialog class="ship-detail" id="mi-rank-ship" aria-labelledby="mi-rank-owner mi-rank-vessel">
@@ -197,7 +199,6 @@
     </div>
     <canvas width="1000" height="840" aria-label="드래그하거나 방향키로 선박 회전" tabindex="0"></canvas>
     <h2 id="mi-rank-vessel"></h2>
-    <p class="text-small">드래그하거나 방향키로 돌려보세요.</p>
   </dialog>
   <dialog class="drawer" id="mi-guide" aria-label="선박 도감">
     <form method="dialog"><h2>선박 도감</h2><button aria-label="도감 닫기"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>

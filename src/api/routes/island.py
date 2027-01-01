@@ -113,7 +113,7 @@ async def rankings(response: Response, token: str = Header("", alias="X-Island-T
     # Levels increase monotonically with voice time. Keep the thresholds in models.js.
     entries.sort(key=lambda row: (-row[0], row[1].display_name.casefold(), row[1].id))
     return {"members": [
-        {"name": member.display_name, "hours": seconds // 3600, "self": member.id == viewer.id,
+        {"name": member.display_name, "hours": seconds / 3600, "self": member.id == viewer.id,
          "color": tracker.store.ship_color(guild.id, member.id)}
         for seconds, member in entries
     ]}
