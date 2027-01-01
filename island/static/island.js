@@ -100,6 +100,69 @@ function channelList(){
   });
 }
 const logButton=ui('log'),captain=ui('captain'),thumbnail=ui('portrait');
+const rankings=ui('rankings'),rankList=ui('rank-list'),myRank=ui('my-rank');
+const rankShips=rankShipPreviews(rankings,ui('rank-ship'));
+let rankingTimer,rankingRequest=0,lastRanking;
+function showRankings(members){
+  const key=JSON.stringify(members);
+  if(key===lastRanking)return;
+  rankShips.clear();
+  const rows=document.createDocumentFragment();
+  members.forEach((member,i)=>{
+    const tier=IslandModels.tier(member.hours);
+    const row=document.createElement('li'),place=document.createElement('span');
+    const info=document.createElement('div'),name=document.createElement('bdi');
+    const ship=document.createElement('small'),level=document.createElement('strong');
+    place.className='place';
+    place.textContent=(i+1)+'위';
+    name.textContent=member.name;
+    name.title=member.name;
+    ship.textContent=ranks[tier];
+    level.textContent='Lv. '+(tier+1);
+    if(member.self)row.setAttribute('aria-current','true');
+    info.append(name,ship);
+    row.append(place,rankShips.buttonFor(member,tier),info,level);
+    rows.append(row);
+  });
+  rankList.replaceChildren(rows);
+  ui('rank-count').textContent='현재 멤버 '+members.length.toLocaleString('ko-KR')+'명';
+  const mine=members.findIndex(m=>m.self);
+  myRank.hidden=mine<0;
+  myRank.textContent='내 순위 '+(mine+1)+'위';
+  lastRanking=key;
+}
+myRank.onclick=()=>rankList.querySelector('[aria-current]')?.scrollIntoView({block:'center',behavior:reduced?'instant':'smooth'});
+async function refreshRankings(){
+  if(!rankings.open||stopped)return;
+  const request=++rankingRequest;
+  let delay=30000;
+  try{
+    if(document.hidden){delay=5000;return}
+    const res=await fetch('/api/v1/island/rankings',{
+      headers:{'X-Island-Token':token},cache:'no-store',signal:AbortSignal.timeout(12000)
+    });
+    if(!res.ok)throw new Error();
+    const {members}=await res.json();
+    if(request!==rankingRequest||!rankings.open)return;
+    showRankings(members);
+    ui('rank-status').textContent='';
+  }catch{
+    if(request!==rankingRequest)return;
+    ui('rank-status').textContent='순위를 불러오지 못했어요. 5초 후 다시 시도합니다.';
+    delay=5000;
+  }finally{
+    if(request===rankingRequest&&rankings.open)rankingTimer=setTimeout(refreshRankings,delay);
+  }
+}
+rankings.onclose=()=>{
+  clearTimeout(rankingTimer);
+  rankingRequest++;
+  lastRanking=null;
+  rankShips.clear();
+  rankList.replaceChildren();
+  ui('rank-count').textContent='';
+  myRank.hidden=true;
+};
 let drawnPortrait,requestedPortrait;
 async function drawPortrait({level,color}){
   const key=level+':'+(color||'');
@@ -177,7 +240,7 @@ function display(){
   if(ui('ports').open)channelList();
   if(ui('guide').open)setCatalogueLevel(state.me.level,state.me.color);
 }
-for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','settings']]){
+for(const [button,panel] of [['book','guide'],['rooms','ports'],['trophy','rankings'],['quality','settings']]){
   const drawer=ui(panel);
   ui(button).onclick=()=>{
     setLogOpen(false);
@@ -187,6 +250,10 @@ for(const [button,panel] of [['book','guide'],['rooms','ports'],['quality','sett
       setCatalogueLevel(state.me.level,state.me.color);
     }
     drawer.showModal();
+    if(panel==='rankings'){
+      ui('rank-status').textContent='순위를 불러오는 중…';
+      refreshRankings();
+    }
   };
   drawer.onclick=e=>{
     const box=drawer.getBoundingClientRect();

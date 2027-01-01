@@ -92,6 +92,33 @@ def _viewer(bot, token: str):
     return guild, tracker, _member(guild, tracker, user_id)
 
 
+def _live_seconds(tracker, guild_id, member_id, now):
+    joined = tracker.voice_sessions.get((guild_id, member_id))
+    return max(0, int((now - joined).total_seconds())) if joined else 0
+
+
+@router.get("/rankings")
+async def rankings(response: Response, token: str = Header("", alias="X-Island-Token"), bot=Depends(get_bot)):
+    guild, tracker, viewer = _viewer(bot, token)
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(KST)
+    totals = tracker.store.voice_totals(guild.id)
+    # Discord membership is authoritative. Old activity records may outlive membership.
+    entries = []
+    for member in guild.members:
+        if member.bot:
+            continue
+        seconds = totals.get(member.id, 0) + _live_seconds(tracker, guild.id, member.id, now)
+        entries.append((seconds, member))
+    # Levels increase monotonically with voice time. Keep the thresholds in models.js.
+    entries.sort(key=lambda row: (-row[0], row[1].display_name.casefold(), row[1].id))
+    return {"members": [
+        {"name": member.display_name, "hours": seconds // 3600, "self": member.id == viewer.id,
+         "color": tracker.store.ship_color(guild.id, member.id)}
+        for seconds, member in entries
+    ]}
+
+
 @router.post("/ship-color")
 async def ship_color(paint: ShipPaint, response: Response,
                      token: str = Header("", alias="X-Island-Token"), bot=Depends(get_bot)):
@@ -113,10 +140,6 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
     channels = []
     members = {}
 
-    def live_seconds(member):
-        joined = tracker.voice_sessions.get((guild_id, member.id))
-        return max(0, int((now - joined).total_seconds())) if joined else 0
-
     def ship(member, channel_id, elapsed):
         voice = member.voice if channel_id is not None else None
         return {
@@ -130,7 +153,7 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
         }
 
     # 제외한 채널에 있는 본인에게는 위치와 음성 상태 없이 선박 성장만 보여 준다.
-    members[user_id] = ship(viewer, None, live_seconds(viewer))
+    members[user_id] = ship(viewer, None, _live_seconds(tracker, guild_id, user_id, now))
     hidden = tracker.store.hidden_island_channels(guild_id)
     for channel in guild.voice_channels:
         # 채널 권한은 보지 않는다. 섬을 만들지 않을 채널은 /아일랜드제외로 지정한다.
@@ -142,7 +165,7 @@ async def world(response: Response, token: str = Header("", alias="X-Island-Toke
         for member in channel.members:
             if member.bot:
                 continue
-            elapsed = live_seconds(member)
+            elapsed = _live_seconds(tracker, guild_id, member.id, now)
             server_seconds += elapsed
             if channel_id is not None:
                 members[member.id] = ship(member, channel_id, elapsed)

@@ -66,7 +66,7 @@ function mountShipCatalogue(catalogue, applyPaint) {
 
   const homeAngle = .28;
   const homePitch = .32;
-  let index = 0, angle = homeAngle, pitch = homePitch;
+  let index = 0;
   let draw, paint = null, saved = null, saving = false;
   const apply = byId('apply-paint'), status = byId('paint-status');
   function updatePaint(message) {
@@ -105,9 +105,7 @@ function mountShipCatalogue(catalogue, applyPaint) {
     };
     updatePaint();
   }
-  function redraw() {
-    draw(detail, index, angle, pitch, paint);
-  }
+  const {redraw,reset} = bindShipView(dialog, (angle,pitch) => draw(detail,index,angle,pitch,paint));
   function redrawCards() {
     cards.forEach((card,i) => draw(card.querySelector('canvas'), i, homeAngle, i === 0 ? .62 : homePitch, paint));
   }
@@ -169,11 +167,29 @@ function mountShipCatalogue(catalogue, applyPaint) {
   byId('close').onclick = () => dialog.close();
   byId('prev').onclick = () => show(index-1);
   byId('next').onclick = () => show(index+1);
-  byId('reset').onclick = () => {
-    angle = homeAngle;
-    pitch = homePitch;
-    redraw();
+  byId('reset').onclick = () => reset(homeAngle,homePitch);
+  return function setLevel(level, color = null) {
+    if (!saving && saved !== color) {
+      const previewing = paint !== saved;
+      saved = color;
+      if (previewing) updatePaint();
+      else selectPaint(color);
+    }
+    if (myLevel === level) return;
+    myLevel = level;
+    cards.forEach((card,i) => {
+      card.classList.toggle('locked', isLocked(i));
+      if (i+1 === level) card.setAttribute('aria-current','true');
+      else card.removeAttribute('aria-current');
+    });
+    if (dialog.open) updateDetail();
   };
+}
+
+function bindShipView(dialog, render) {
+  const detail = dialog.querySelector('canvas');
+  let angle = .28, pitch = .32;
+  const redraw = () => render(angle,pitch);
   let pendingFrame = 0;
   function rotateBy(dx,dy) {
     angle -= dx;
@@ -201,25 +217,68 @@ function mountShipCatalogue(catalogue, applyPaint) {
     event.preventDefault();
     rotateBy(...delta[event.key]);
   };
-  return function setLevel(level, color = null) {
-    if (!saving && saved !== color) {
-      const previewing = paint !== saved;
-      saved = color;
-      if (previewing) updatePaint();
-      else selectPaint(color);
-    }
-    if (myLevel === level) return;
-    myLevel = level;
-    cards.forEach((card,i) => {
-      card.classList.toggle('locked', isLocked(i));
-      if (i+1 === level) card.setAttribute('aria-current','true');
-      else card.removeAttribute('aria-current');
-    });
-    if (dialog.open) updateDetail();
-  };
+  return {redraw, reset(yaw,tilt) { angle=yaw; pitch=tilt; redraw(); }};
 }
 
-// Both the logbook and catalogue copy their thumbnails from one WebGL context.
+// Render only the nearby rows and reuse one thumbnail per hull and paint.
+function rankShipPreviews(drawer, dialog) {
+  const cache = new Map(), detail = dialog.querySelector('canvas');
+  let selected;
+  const view = bindShipView(dialog, (angle,pitch) => {
+    selected.draw(detail,selected.tier,angle,pitch,selected.color);
+  });
+  dialog.querySelector('button').onclick = () => dialog.close();
+  const observer = new IntersectionObserver(entries => {
+    for (const {target,isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      target.loadPreview();
+    }
+  }, {root:drawer,rootMargin:'120px'});
+  function buttonFor({name,color},tier) {
+    const button = document.createElement('button');
+    const title = IslandModels.ranks[tier];
+    button.type = 'button';
+    button.disabled = true;
+    button.setAttribute('aria-haspopup','dialog');
+    button.setAttribute('aria-label',name+'의 '+title+' 확대');
+    button.innerHTML = '<svg aria-hidden="true"><use href="#sail"/></svg>';
+    button.loadPreview = async () => {
+      try {
+        const draw = await loadShipPreview();
+        if (!button.isConnected) return;
+        const key = tier+':'+(color||'');
+        const pitch = tier === 0 ? .62 : .32;
+        if (!cache.has(key)) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 184;
+          canvas.height = 160;
+          draw(canvas,tier,-.42,pitch,color);
+          cache.set(key,canvas.toDataURL());
+        }
+        const image = new Image();
+        image.alt = '';
+        image.src = cache.get(key);
+        button.replaceChildren(image);
+        button.disabled = false;
+        button.onclick = () => {
+          selected = {draw,tier,color};
+          dialog.querySelector('bdi').textContent = name;
+          dialog.querySelector('h2').textContent = 'Lv. '+(tier+1)+' · '+title;
+          dialog.showModal();
+          view.reset(-.42,pitch);
+        };
+      } catch {
+        // Preserve the sail and level if WebGL preview creation fails.
+      }
+    };
+    observer.observe(button);
+    return button;
+  }
+  return {buttonFor,clear:()=>observer.disconnect()};
+}
+
+// The logbook, rankings and catalogue all share one WebGL context.
 let previewRenderer;
 function loadShipPreview() {
   return previewRenderer ??= import(harborUrl.href)

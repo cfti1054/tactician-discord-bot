@@ -33,6 +33,7 @@ from island.server import create_app as web_app
 GUILD = 111222333444555666
 USER = 777888999000111222
 WORLD = "/api/v1/island/world"
+RANKINGS = "/api/v1/island/rankings"
 ACTIVITY = "/api/v1/island/activity"
 SHIP_COLOR = "/api/v1/island/ship-color"
 
@@ -56,6 +57,8 @@ class IslandAssetTest(unittest.TestCase):
                     for control in ("체험판", "data-hours", "mi-create", "mi-join", "mi-mute", "mi-stream"):
                         self.assertNotIn(control, html)
                     self.assertIn('id="mi-guide"', html)
+                    self.assertIn('aria-controls="mi-rankings"', html)
+                    self.assertIn('id="mi-rank-list"', html)
                     self.assertIn('id="mi-view"', html)
                     self.assertNotIn('id="mi-day"', html)
                     self.assertRegex(html, r'href="entry\.css\?v=[a-f0-9]+"')
@@ -266,6 +269,35 @@ class IslandTest(unittest.TestCase):
             self.assertEqual(other["seconds"], 2700)
             self.assertTrue(other["muted"] and other["stream"])
             self.assertEqual((private["id"], private["channel_id"]), ("55", "3"))
+
+    def test_rankings_use_current_members_and_live_voice_time(self):
+        store = self.tracker.store
+        now = datetime.now(KST)
+        offline, newcomer, departed = member(31), member(32), member(33)
+        self.guild.members = [newcomer, self.me, Obj(bot=True), offline, self.other]
+        asyncio.run(store.set_ship_color(GUILD, offline.id, "#2fb7aa"))
+        asyncio.run(store.set_ship_color(GUILD, USER, "#ef80b3"))
+        for user, hours in [(self.me, 6), (self.other, 9), (offline, 8), (departed, 1500)]:
+            asyncio.run(store.add_voice_seconds(GUILD, user.id, {"2026-12-01": hours * 3600}))
+        self.tracker.voice_sessions[(GUILD, self.other.id)] = now - timedelta(hours=1)
+        with TestClient(web_app("http://bot", httpx.ASGITransport(app=self.api))) as client, \
+                patch("api.routes.island.datetime") as clock:
+            clock.now.return_value = now
+            self.assertEqual(client.get(RANKINGS).status_code, 401)
+            res = client.get(RANKINGS, headers=self.headers)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("no-store", res.headers["cache-control"])
+            self.assertEqual(res.json()["members"], [
+                {"name": self.other.display_name, "hours": 10, "self": False, "color": None},
+                {"name": offline.display_name, "hours": 8, "self": False, "color": "#2fb7aa"},
+                {"name": self.me.display_name, "hours": 6, "self": True, "color": "#ef80b3"},
+                {"name": newcomer.display_name, "hours": 0, "self": False, "color": None},
+            ])
+            self.guild.members.remove(self.other)
+            members = client.get(RANKINGS, headers=self.headers).json()["members"]
+            self.assertEqual([m["hours"] for m in members], [8, 6, 0])
+            self.bot.command_roles.can_use.return_value = False
+            self.assertEqual(client.get(RANKINGS, headers=self.headers).status_code, 403)
 
     def test_paint_is_persistent_visible_to_others_and_bound_to_the_token(self):
         self.guild.get_member = {USER: self.me, 23: self.other}.get
