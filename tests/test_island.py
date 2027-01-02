@@ -279,7 +279,7 @@ class IslandTest(unittest.TestCase):
         asyncio.run(store.set_ship_color(GUILD, USER, "#ef80b3"))
         for user, hours in [(self.me, 6), (self.other, 9), (offline, 8), (departed, 1500)]:
             asyncio.run(store.add_voice_seconds(GUILD, user.id, {"2026-12-01": hours * 3600}))
-        self.tracker.voice_sessions[(GUILD, self.other.id)] = now - timedelta(hours=1)
+        self.tracker.voice_sessions[(GUILD, self.other.id)] = now - timedelta(hours=1, minutes=45)
         with TestClient(web_app("http://bot", httpx.ASGITransport(app=self.api))) as client, \
                 patch("api.routes.island.datetime") as clock:
             clock.now.return_value = now
@@ -288,7 +288,7 @@ class IslandTest(unittest.TestCase):
             self.assertEqual(res.status_code, 200)
             self.assertIn("no-store", res.headers["cache-control"])
             self.assertEqual(res.json()["members"], [
-                {"name": self.other.display_name, "hours": 10, "self": False, "color": None},
+                {"name": self.other.display_name, "hours": 10.75, "self": False, "color": None},
                 {"name": offline.display_name, "hours": 8, "self": False, "color": "#2fb7aa"},
                 {"name": self.me.display_name, "hours": 6, "self": True, "color": "#ef80b3"},
                 {"name": newcomer.display_name, "hours": 0, "self": False, "color": None},
